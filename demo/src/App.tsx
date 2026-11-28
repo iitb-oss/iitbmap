@@ -98,6 +98,7 @@ interface InstallPromptEvent extends Event {
 const STANDALONE =
   window.matchMedia("(display-mode: standalone)").matches || (navigator as Navigator & { standalone?: boolean }).standalone === true;
 const UA = navigator.userAgent;
+const INSTALL_DISMISSED_KEY = "iitbmap-install-dismissed";
 // Safari has no install prompt
 const INSTALL_HINT = STANDALONE
   ? null
@@ -187,6 +188,22 @@ function writeThemePref(pref: ThemePref): void {
     else localStorage.setItem(THEME_KEY, pref);
   } catch {
     // storage blocked: the choice lasts for this visit only
+  }
+}
+
+function readInstallDismissed(): boolean {
+  try {
+    return localStorage.getItem(INSTALL_DISMISSED_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function writeInstallDismissed(): void {
+  try {
+    localStorage.setItem(INSTALL_DISMISSED_KEY, "1");
+  } catch {
+    // storage blocked: dismissed for this visit only
   }
 }
 
@@ -472,6 +489,9 @@ export default function App() {
   // a picked room or office, shown while To is still its building
   const [room, setRoom] = React.useState<RoomHit | null>(null);
   const shownRoom = room && room.building === toName ? room : null;
+  // the QR page opens on the picked place's card
+  const qrPageLink = `${import.meta.env.BASE_URL}qr/${toName ? `#${buildingSlug(toName)}` : ""}`;
+  const qrLabel = toName ? `Print a QR code for ${toName}` : "Print QR codes for buildings";
   const toPlace = shownRoom?.at ?? resolvePlace(toValue);
   const hasRoute = routeState.routes.length > 0;
   const mode = panelMode({ directions, collapsed, hasPlace: !!toPlace, hasRoute, awaitingFix: fromIsMe && !myLocation });
@@ -900,9 +920,15 @@ export default function App() {
     }
   }, []);
 
-  // drives the header Install button; Chromium's own install banner still shows
+  // drives the Install suggestion and Settings entry; Chromium's own install banner still shows
   const [installPrompt, setInstallPrompt] = React.useState<InstallPromptEvent | null>(null);
-  const [installHintOpen, setInstallHintOpen] = React.useState(false);
+  const [installDismissed, setInstallDismissed] = React.useState(readInstallDismissed);
+  const dismissInstall = () => {
+    setInstallDismissed(true);
+    writeInstallDismissed();
+  };
+  const canInstall = !!installPrompt || !!INSTALL_HINT;
+  const promptInstall = () => installPrompt?.prompt().then(() => setInstallPrompt(null));
   React.useEffect(() => {
     const onPrompt = (e: Event) => setInstallPrompt(e as InstallPromptEvent);
     const onInstalled = () => setInstallPrompt(null);
@@ -1088,37 +1114,29 @@ export default function App() {
             <div className="flex items-center gap-2">
               {/* blue on transparent; the white backing keeps it legible in dark mode */}
               <img src={`${import.meta.env.BASE_URL}iitb-logo.svg`} alt="IIT Bombay logo" className="size-9 shrink-0 rounded-md bg-white p-0.5" />
-              <h1 className="min-w-0 flex-1 text-sm font-semibold leading-tight break-words">IIT Bombay Campus Map</h1>
-              <Button variant="ghost" size="sm" className="shrink-0" asChild>
+              <h1 className="flex-1 text-sm font-semibold leading-tight">IIT&nbsp;Bombay Campus&nbsp;Map</h1>
+              <Button variant="ghost" size="sm" asChild>
                 <a href={`${import.meta.env.BASE_URL}reach/${toName ? `?to=${encodeURIComponent(toName)}` : ""}`}>
                   <TrainFront className="size-4" />
                   Getting here
                 </a>
               </Button>
-              {(installPrompt || INSTALL_HINT) && (
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="shrink-0"
-                  title="Install app"
-                  aria-label="Install app"
-                  aria-expanded={installPrompt ? undefined : installHintOpen}
-                  onClick={() => (installPrompt ? installPrompt.prompt().then(() => setInstallPrompt(null)) : setInstallHintOpen((o) => !o))}
-                >
-                  <Download className="size-4" />
-                </Button>
-              )}
-              {directions && (
-                <Button variant="ghost" size="icon" className="shrink-0" title="Close directions" aria-label="Close directions" onClick={exitDirections}>
-                  <X className="size-4" />
-                </Button>
-              )}
             </div>
           )}
-          {installHintOpen && INSTALL_HINT && (
-            <p role="status" className="text-sm text-muted-foreground">
-              Install the map as an app: {INSTALL_HINT}
-            </p>
+          {/* a one-time suggestion on the start screen, out of the way while navigating */}
+          {mode === "search" && canInstall && !installDismissed && (
+            <div className="flex items-center gap-2 rounded-md bg-secondary py-1 pr-1 pl-3 text-sm">
+              <Download className="size-4 shrink-0" aria-hidden />
+              <p className="min-w-0 flex-1">Install the map as an app{!installPrompt && `: ${INSTALL_HINT}`}</p>
+              {installPrompt && (
+                <Button variant="outline" size="sm" onClick={promptInstall}>
+                  Install
+                </Button>
+              )}
+              <Button variant="ghost" size="icon" title="Dismiss" aria-label="Dismiss the install suggestion" onClick={dismissInstall}>
+                <X className="size-4" />
+              </Button>
+            </div>
           )}
           {guiding && (arrived || toNextTurn !== null) && (
             <p className="rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground">
@@ -1261,16 +1279,21 @@ export default function App() {
               {directions && (
                 <>
                   {fromIsMe && <DigipinHint label="You" place={myLocation} />}
-                  <ToggleGroup type="single" value={profile} onValueChange={(v) => v && setProfile(v as RoutingProfile)}>
-                    <ToggleGroupItem value="walk" className="flex-1">
-                      <Footprints className="size-4" aria-hidden />
-                      Walk
-                    </ToggleGroupItem>
-                    <ToggleGroupItem value="drive" className="flex-1">
-                      <Car className="size-4" aria-hidden />
-                      Drive
-                    </ToggleGroupItem>
-                  </ToggleGroup>
+                  <div className="flex items-center gap-2">
+                    <ToggleGroup type="single" value={profile} onValueChange={(v) => v && setProfile(v as RoutingProfile)} className="flex-1">
+                      <ToggleGroupItem value="walk" className="flex-1">
+                        <Footprints className="size-4" aria-hidden />
+                        Walk
+                      </ToggleGroupItem>
+                      <ToggleGroupItem value="drive" className="flex-1">
+                        <Car className="size-4" aria-hidden />
+                        Drive
+                      </ToggleGroupItem>
+                    </ToggleGroup>
+                    <Button variant="ghost" size="icon" title="Close directions" aria-label="Close directions" onClick={exitDirections}>
+                      <X className="size-4" />
+                    </Button>
+                  </div>
                 </>
               )}
 
@@ -1286,6 +1309,11 @@ export default function App() {
                 <Button variant="outline" className="flex-1 px-3" onClick={shareLink} disabled={!toPlace}>
                   <Share2 className="size-4" />
                   {linkCopied ? "Link copied" : "Share"}
+                </Button>
+                <Button variant="outline" size="icon" asChild>
+                  <a href={qrPageLink} title={qrLabel} aria-label={qrLabel}>
+                    <QrCode className="size-4" />
+                  </a>
                 </Button>
                 <Button variant={foodOnly ? "default" : "outline"} className="flex-1 px-3" aria-pressed={foodOnly} title="Show only food places" onClick={toggleFood}>
                   <Utensils className="size-4" />
@@ -1461,10 +1489,22 @@ export default function App() {
                   )}
                 </div>
               )}
+              {installPrompt && (
+                <Button variant="outline" size="wrap" onClick={promptInstall}>
+                  <Download className="size-4" />
+                  Install app
+                </Button>
+              )}
+              {!installPrompt && INSTALL_HINT && (
+                <p className="flex items-center gap-2 text-sm text-muted-foreground">
+                  <Download className="size-4 shrink-0" aria-hidden />
+                  Install app: {INSTALL_HINT}
+                </p>
+              )}
               <Button variant="outline" size="wrap" asChild>
-                <a href={`${import.meta.env.BASE_URL}qr/${toName ? `#${buildingSlug(toName)}` : ""}`}>
+                <a href={qrPageLink}>
                   <QrCode className="size-4" />
-                  {toName ? `Print a QR code for ${toName}` : "Print QR codes for buildings"}
+                  {qrLabel}
                 </a>
               </Button>
               <Button variant="outline" size="wrap" asChild>
