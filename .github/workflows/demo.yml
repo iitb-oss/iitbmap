@@ -28,6 +28,8 @@ jobs:
         env:
           # Route share links go through the share Worker (worker/) when this repo variable is set.
           VITE_SHARE_URL: ${{ vars.SHARE_URL }}
+          # review mode (?review) posts to this Apps Script web app
+          VITE_FEEDBACK_URL: ${{ vars.FEEDBACK_URL }}
       - uses: actions/configure-pages@v5
         with:
           enablement: true

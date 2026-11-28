@@ -39,6 +39,7 @@ import { addRecent, loadPlaces, storePlaces, toggleSaved } from "@/lib/saved-pla
 import { foodPopup } from "@/lib/food-popup";
 import { applySheet } from "@/lib/sheet";
 import { EDIT_ENABLED, downloadEdits, loadEdits, saveEdits } from "@/lib/edits";
+import { REVIEW_ENABLED, installReview } from "@/lib/review";
 import { drawDraft, installEditor } from "@/lib/editor";
 import { EditPanel } from "@/components/edit-panel";
 import { MY_LOCATION_LABEL, PLACE_NAMES, findPlace, findPlaceCentroid, unresolvedMessage, formatRouteInfo, resolvePlace } from "@/lib/places";
@@ -681,7 +682,7 @@ export default function App() {
       for (const id of [FOOD_DOT_LAYER_ID, FOOD_LABEL_LAYER_ID]) {
         map.on("click", id, (e) => {
           const f = e.features?.[0];
-          if (!f || f.geometry.type !== "Point" || latestRef.current.editing) return; // edit mode drags it
+          if (!f || f.geometry.type !== "Point" || latestRef.current.editing || REVIEW_ENABLED) return; // edit mode drags it; review mode opens its form
           const props = f.properties as FoodProps;
           setToValue(props.name); // the Share button then copies its link
           openFoodPopup(map, props, f.geometry.coordinates as [number, number]);
@@ -689,6 +690,7 @@ export default function App() {
         map.on("mouseenter", id, () => (map.getCanvas().style.cursor = "pointer"));
         map.on("mouseleave", id, () => (map.getCanvas().style.cursor = ""));
       }
+      if (REVIEW_ENABLED) installReview(map, MapLibre.Popup);
       if (EDIT_ENABLED) {
         installEditor(map, {
           state: () => latestRef.current,
