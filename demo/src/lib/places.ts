@@ -1,5 +1,6 @@
 import type { Feature, Polygon } from "geojson";
 import { IITB_BUILDINGS, IITB_FOOD, FOOD_NAMES, buildingCentroid, inCampusBbox, type Route, type RoutingProfile } from "../../../src/index";
+import { buildingSlug, slugFromPathname } from "./building-url";
 import { decodeDigipin } from "./digipin";
 
 export const MY_LOCATION_LABEL = "My current location";
@@ -24,6 +25,15 @@ export const PLACE_NAMES = [...new Set([
   ...IITB_BUILDINGS.features.flatMap((f) => (f.properties?.name ? [f.properties.name as string] : [])),
   ...FOOD_NAMES,
 ])];
+
+/** The place a /b/<slug>/ share page is for; the first name per slug wins, as in share-pages.ts. */
+export function placeFromPathname(pathname: string): string | undefined {
+  const slug = slugFromPathname(pathname);
+  // reversed, so the first name per slug is the one kept
+  placeBySlug ??= new Map(PLACE_NAMES.map((name) => [buildingSlug(name), name] as const).reverse());
+  return slug ? placeBySlug.get(slug) : undefined;
+}
+let placeBySlug: Map<string, string> | undefined;
 
 export function findPlaceCentroid(name: string): [number, number] | undefined {
   const feature = findPlace(name);
