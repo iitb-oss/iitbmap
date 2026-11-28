@@ -1,6 +1,6 @@
 import * as React from "react";
 import type maplibregl from "maplibre-gl";
-import { ArrowUpDown, Car, ChevronDown, Clock, CloudDownload, Download, Flag, Footprints, MapPin, Navigation, Settings, Share2, Star, TrainFront, Utensils, X } from "lucide-react";
+import { ArrowUpDown, Car, ChevronDown, Clock, CloudDownload, Download, Flag, Footprints, MapPin, Navigation, QrCode, Settings, Share2, Star, TrainFront, Utensils, X } from "lucide-react";
 
 import {
   getCampusStyle,
@@ -13,7 +13,6 @@ import {
   filterBuildings,
   setFoodLabelsVisible,
   setFoodHighlight,
-  NON_FOOD_AMENITIES,
   FOOD_DOT_LAYER_ID,
   FOOD_LABEL_LAYER_ID,
   type FoodProps,
@@ -31,7 +30,7 @@ import {
   type RoutingProfile,
 } from "../../src/index";
 import { readSharedRoute, routeLink, writeSharedRoute, type SharedRoute } from "@/lib/route-url";
-import { buildingSlug, placeLink, slugFromPathname } from "@/lib/building-url";
+import { buildingSlug, placeLink } from "@/lib/building-url";
 import { decodeDigipin, encodeDigipin } from "@/lib/digipin";
 import { saveOffline, tilesIn } from "@/lib/offline";
 import { BOOKING_URL, findRoomHit, findRooms, floorBand, officeHit, roomDetail, roomTitle, roomIndex, roomsByFloor, type RoomData, type RoomHit, type RoomIndex } from "@/lib/rooms";
@@ -42,7 +41,7 @@ import { EDIT_ENABLED, downloadEdits, loadEdits, saveEdits } from "@/lib/edits";
 import { REVIEW_ENABLED, installReview } from "@/lib/review";
 import { drawDraft, installEditor } from "@/lib/editor";
 import { EditPanel } from "@/components/edit-panel";
-import { MY_LOCATION_LABEL, PLACE_NAMES, findPlace, findPlaceCentroid, unresolvedMessage, formatRouteInfo, resolvePlace } from "@/lib/places";
+import { MY_LOCATION_LABEL, PLACE_NAMES, findPlace, findPlaceCentroid, placeFromPathname, unresolvedMessage, formatRouteInfo, resolvePlace } from "@/lib/places";
 import { isFolded, panelMode } from "@/lib/panel-mode";
 import { cn } from "@/lib/utils";
 import { haversineMeters } from "../../src/geo";
@@ -64,7 +63,7 @@ import { Separator } from "@/components/ui/separator";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { BuildingList } from "@/components/building-list";
 import { RoomList } from "@/components/room-list";
-import { groupBuildings, groupFood } from "@/lib/building-groups";
+import { BUILDING_GROUPS, FOOD_FEATURES, FOOD_GROUPS } from "@/lib/building-groups";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { BuildingCombobox, type ExtraSuggestion } from "@/components/building-combobox";
 
@@ -73,17 +72,11 @@ const ROUTE_LAYER_ID = "demo-route-line";
 const ROUTE_LEG_LAYER_ID = "demo-route-leg";
 const ROOM_FLOOR_ID = "demo-room-floor";
 
-const buildingGroups = groupBuildings(
-  IITB_BUILDINGS.features.flatMap((f) => (f.properties?.name ? [{ name: f.properties.name, building: f.properties.building }] : [])),
-);
-
 // map filter chips: the building list's groups, plus food places
-const SHOW_OPTIONS = [...buildingGroups.map(({ id, label }) => ({ id: id as string, label })), { id: "food", label: "Food" }];
+const SHOW_OPTIONS = [...BUILDING_GROUPS.map(({ id, label }) => ({ id: id as string, label })), { id: "food", label: "Food" }];
 const SHOW_ALL = SHOW_OPTIONS.map((o) => o.id);
 
-const FOOD_FEATURES = IITB_FOOD.features.filter((f) => !NON_FOOD_AMENITIES.includes(f.properties.amenity));
-const FOOD_GROUPS = groupFood(FOOD_FEATURES.map((f) => f.properties));
-const shownGroupsOf = (shown: string[]) => buildingGroups.filter((g) => shown.includes(g.id));
+const shownGroupsOf = (shown: string[]) => BUILDING_GROUPS.filter((g) => shown.includes(g.id));
 const PITCH_3D = 55;
 const START_VIEW = { center: [72.9115, 19.1288] as [number, number], zoom: 15.5, pitch: 50 };
 const sheetApplied = applySheet(IITB_BUILDINGS, IITB_FOOD);
@@ -92,7 +85,7 @@ const askName = () => window.prompt("Building name")?.trim() || null;
 
 function applyShown(map: maplibregl.Map, shown: string[]) {
   const groups = shownGroupsOf(shown);
-  filterBuildings(map, groups.length === buildingGroups.length ? null : groups.flatMap((g) => g.names));
+  filterBuildings(map, groups.length === BUILDING_GROUPS.length ? null : groups.flatMap((g) => g.names));
   setFoodLabelsVisible(map, shown.includes("food"));
   setFoodHighlight(map, isFoodOnly(shown));
 }
@@ -132,10 +125,7 @@ const FULL_URL = (() => {
 })();
 
 // Opened via a /b/<slug>/ share page: that place is the destination.
-const sharedPlace = (() => {
-  const slug = slugFromPathname(window.location.pathname);
-  return slug ? PLACE_NAMES.find((name) => buildingSlug(name) === slug) : undefined;
-})();
+const sharedPlace = placeFromPathname(window.location.pathname);
 
 interface RouteState {
   routes: Route[];
@@ -1471,6 +1461,12 @@ export default function App() {
                   )}
                 </div>
               )}
+              <Button variant="outline" size="wrap" asChild>
+                <a href={`${import.meta.env.BASE_URL}qr/${toName ? `#${buildingSlug(toName)}` : ""}`}>
+                  <QrCode className="size-4" />
+                  {toName ? `Print a QR code for ${toName}` : "Print QR codes for buildings"}
+                </a>
+              </Button>
               <Button variant="outline" size="wrap" asChild>
                 <a href={issueLink()} target="_blank" rel="noopener">
                   <Flag className="size-4" />

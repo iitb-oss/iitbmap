@@ -87,12 +87,17 @@ export function sharePages(): Plugin {
       if (!META_BLOCK.test(shell)) throw new Error("share-pages: index.html has no <!-- share-meta --> block");
       if (!shell.includes(ROOT)) throw new Error(`share-pages: index.html has no ${ROOT}`);
       const siteUrl = shell.match(/<link rel="canonical" href="([^"]+)"/)![1];
-      if (!reach.includes(`<link rel="canonical" href="${siteUrl}reach/" />`)) throw new Error(`share-pages: reach/index.html canonical is not ${siteUrl}reach/`);
-      const reachUrl = `${siteUrl}reach/`;
+      // printed QR codes link to the site the qr page's canonical names
+      const staticPages = ["reach", "qr"].map((page) => {
+        const html = page === "reach" ? reach : fs.readFileSync(path.join(outDir, page, "index.html"), "utf8");
+        if (!html.includes(`<link rel="canonical" href="${siteUrl}${page}/" />`)) throw new Error(`share-pages: ${page}/index.html canonical is not ${siteUrl}${page}/`);
+        return `${siteUrl}${page}/`;
+      });
+      const reachUrl = staticPages[0];
 
       const jobs: (() => Promise<void>)[] = [];
       const seen = new Set<string>();
-      const urls = [siteUrl, reachUrl];
+      const urls = [siteUrl, ...staticPages];
       const places: string[] = [];
       for (const name of PLACE_NAMES) {
         const slug = buildingSlug(name);

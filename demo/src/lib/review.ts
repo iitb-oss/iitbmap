@@ -2,6 +2,7 @@ import type maplibregl from "maplibre-gl";
 import { BUILDINGS_SOURCE_ID, FOOD_SOURCE_ID, LANDMARKS_SOURCE_ID, PINS_SOURCE_ID, storeysByName } from "../../../src/index";
 import { placeLink } from "@/lib/building-url";
 import { encodeDigipin } from "@/lib/digipin";
+import { el } from "@/lib/utils";
 
 /** ?review: a map tap opens a correct/wrong form that posts to a Google Sheet. */
 export const REVIEW_ENABLED = new URLSearchParams(window.location.search).has("review");
@@ -29,10 +30,6 @@ function describe(f: maplibregl.MapGeoJSONFeature | undefined): Target {
   if (BUILDING_SOURCES.has(f.source)) return { place, kind: "building", shown: storeysByName().get(place) ?? "" };
   const layer = f.sourceLayer ?? f.source;
   return { place, kind: layer === "streets" ? "road" : layer, shown: "" };
-}
-
-function el<K extends keyof HTMLElementTagNameMap>(parent: HTMLElement, tag: K, props: Record<string, unknown> = {}): HTMLElementTagNameMap[K] {
-  return parent.appendChild(Object.assign(document.createElement(tag), props));
 }
 
 const FIELD = "rounded-md border border-border bg-background px-2 min-h-11";

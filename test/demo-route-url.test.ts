@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { readSharedRoute, writeSharedRoute } from "../demo/src/lib/route-url";
+import { directionsLink, readSharedRoute, writeSharedRoute } from "../demo/src/lib/route-url";
+import { MY_LOCATION_LABEL } from "../demo/src/lib/places";
 
 describe("shared demo route URLs", () => {
   it("reads a complete directions request", () => {
@@ -19,6 +20,14 @@ describe("shared demo route URLs", () => {
       profile: "walk",
       routeIndex: 0,
     });
+  });
+
+  it("reads the QR short form as directions from my location to the page's place", () => {
+    const link = directionsLink("https://map.example/iitbmap/", "Department of Physics");
+    expect(link.href).toBe("https://map.example/iitbmap/b/department-of-physics/?directions");
+    expect(readSharedRoute(link)).toEqual({ from: MY_LOCATION_LABEL, to: "Department of Physics", profile: "walk", routeIndex: 0 });
+    expect(readSharedRoute(new URL("https://map.example/iitbmap/b/no-such-place/?directions"))).toBeNull();
+    expect(readSharedRoute(new URL("https://map.example/iitbmap/?directions"))).toBeNull();
   });
 
   it("writes a compact URL without discarding unrelated state", () => {

@@ -17,7 +17,7 @@ function loadHints(): Plugin {
     apply: "build",
     configResolved: (config) => void (base = config.base),
     transformIndexHtml: (_html, { bundle, path: page }) => {
-      if (page !== "/index.html") return []; // the static reach page never loads the map
+      if (page !== "/index.html") return []; // the static reach and qr pages never load the map
       const chunk = Object.values(bundle ?? {}).find((c) => c.type === "chunk" && c.name === "maplibre-gl");
       if (!chunk) return [];
       return [
@@ -40,6 +40,6 @@ export default defineConfig({
   define: { "import.meta.env.VITE_LOCAL_TILES": JSON.stringify(fs.existsSync(path.resolve(__dirname, "assets/tiles"))) },
   plugins: [react(), tailwindcss(), loadHints(), sharePages()],
   resolve: { alias: { "@": path.resolve(__dirname, "demo/src") } },
-  build: { rollupOptions: { input: { main: path.resolve(__dirname, "demo/index.html"), reach: path.resolve(__dirname, "demo/reach/index.html") } } },
+  build: { rollupOptions: { input: { main: path.resolve(__dirname, "demo/index.html"), reach: path.resolve(__dirname, "demo/reach/index.html"), qr: path.resolve(__dirname, "demo/qr/index.html") } } },
   // no manualChunks: it pulls rollup's shared helpers into maplibre-gl, which then loads before the panel
 });

@@ -1,3 +1,5 @@
+import { IITB_BUILDINGS } from "../../../src/buildings";
+import { IITB_FOOD, NON_FOOD_AMENITIES } from "../../../src/food";
 import { buildingKind, type BuildingKind } from "../../../src/style";
 
 export type BuildingGroupId = BuildingKind;
@@ -42,17 +44,17 @@ export function groupBuildings(buildings: { name: string; building?: unknown }[]
   })).filter((g) => g.names.length > 0);
 }
 
-const FOOD_GROUPS = [
+const FOOD_KINDS = [
   { id: "cafe", label: "Cafes", amenities: ["cafe", "juice_bar", "ice_cream"] },
   { id: "restaurant", label: "Restaurants", amenities: ["restaurant", "fast_food"] },
   { id: "canteen", label: "Canteens", amenities: ["canteen", "food_court"] },
   { id: "mess", label: "Messes", amenities: ["mess"] },
 ];
 
-/** Food places by kind, each alphabetical; amenities outside FOOD_GROUPS go under Other. */
-export function groupFood(places: { name: string; amenity: string }[]): { id: string; label: string; names: string[] }[] {
-  const known = FOOD_GROUPS.flatMap((g) => g.amenities);
-  return [...FOOD_GROUPS, { id: "other", label: "Other", amenities: [] }]
+/** Food places by kind, each alphabetical; amenities outside FOOD_KINDS go under Other. */
+function groupFood(places: { name: string; amenity: string }[]): { id: string; label: string; names: string[] }[] {
+  const known = FOOD_KINDS.flatMap((g) => g.amenities);
+  return [...FOOD_KINDS, { id: "other", label: "Other", amenities: [] }]
     .map(({ id, label, amenities }) => ({
       id,
       label,
@@ -63,3 +65,12 @@ export function groupFood(places: { name: string; amenity: string }[]): { id: st
     }))
     .filter((g) => g.names.length > 0);
 }
+
+/** The bundled buildings, grouped as the building list shows them. */
+export const BUILDING_GROUPS = groupBuildings(
+  IITB_BUILDINGS.features.flatMap((f) => (f.properties?.name ? [{ name: f.properties.name, building: f.properties.building }] : [])),
+);
+
+/** Food places the map shows (no banks), grouped as the food list shows them. */
+export const FOOD_FEATURES = IITB_FOOD.features.filter((f) => !NON_FOOD_AMENITIES.includes(f.properties.amenity));
+export const FOOD_GROUPS = groupFood(FOOD_FEATURES.map((f) => f.properties));

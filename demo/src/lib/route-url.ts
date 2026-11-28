@@ -1,6 +1,6 @@
 import type { RoutingProfile } from "../../../src/index";
-import { buildingPath } from "./building-url";
-import { findPlace } from "./places";
+import { buildingPath, placeLink } from "./building-url";
+import { findPlace, MY_LOCATION_LABEL, placeFromPathname } from "./places";
 
 export interface SharedRoute {
   from: string;
@@ -12,8 +12,13 @@ export interface SharedRoute {
 }
 
 export function readSharedRoute(url: URL): SharedRoute | null {
-  const from = url.searchParams.get("from")?.trim();
-  const to = url.searchParams.get("to")?.trim();
+  let from = url.searchParams.get("from")?.trim();
+  let to = url.searchParams.get("to")?.trim();
+  // b/<slug>/?directions, the QR codes' short form: from my location to that place
+  if (!from && !to && url.searchParams.has("directions")) {
+    to = placeFromPathname(url.pathname);
+    from = MY_LOCATION_LABEL;
+  }
   if (!from || !to) return null;
 
   const profile = url.searchParams.get("profile") === "drive" ? "drive" : "walk";
@@ -30,6 +35,13 @@ export function routeLink(appBase: string | URL, route: SharedRoute): URL {
   url.search = "";
   if (findPlace(route.to)) url.pathname = new URL(buildingPath(route.to.trim()), url).pathname;
   return writeSharedRoute(url, route);
+}
+
+/** Short link to directions from the scanner's location to a place, for QR codes. */
+export function directionsLink(appBase: string | URL, place: string): URL {
+  const url = placeLink(appBase, place);
+  url.search = "directions";
+  return url;
 }
 
 /** Updates a URL in place, preserving unrelated query parameters and its hash. */
