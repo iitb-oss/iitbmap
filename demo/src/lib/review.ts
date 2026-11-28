@@ -1,5 +1,6 @@
 import type maplibregl from "maplibre-gl";
 import { BUILDINGS_SOURCE_ID, FOOD_SOURCE_ID, LANDMARKS_SOURCE_ID, PINS_SOURCE_ID, storeysByName } from "../../../src/index";
+import { placeLink } from "@/lib/building-url";
 import { encodeDigipin } from "@/lib/digipin";
 
 /** ?review: a map tap opens a correct/wrong form that posts to a Google Sheet. */
@@ -8,6 +9,7 @@ export const REVIEW_ENABLED = new URLSearchParams(window.location.search).has("r
 // Apps Script web app, demo/feedback-sheet.gs
 const FEEDBACK_URL = import.meta.env.VITE_FEEDBACK_URL;
 const NAME_KEY = "iitbmap-reviewer";
+const APP = new URL(import.meta.env.BASE_URL, location.origin);
 
 interface Target {
   place: string;
@@ -92,7 +94,9 @@ function form(t: Target, at: [number, number], close: () => void): HTMLElement {
         // skip the untouched prefill
         suggested_hours: hours !== t.hours ? hours : "",
       }),
-      lat: at[1], lng: at[0], digipin, url: location.href,
+      lat: at[1], lng: at[0], digipin,
+      // buildings and food places have share pages; anything else opens at its DIGIPIN
+      url: String(t.kind === "building" || t.kind === "food place" ? placeLink(APP, t.place) : new URL(`?to=${digipin}`, APP)),
     };
     try {
       // text/plain skips the CORS preflight Apps Script can't answer
