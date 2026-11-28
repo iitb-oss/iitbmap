@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>Printable QR codes for every IIT Bombay building | iitbmap</title>
+  <meta name="description" content="A printable QR code for every building and food place on the IIT Bombay campus. Scanning one opens walking or driving directions to it." />
+  <link rel="canonical" href="https://iitb-oss.github.io/iitbmap/qr/" />
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="QR codes for IIT Bombay buildings" />
+  <meta property="og:description" content="Print a QR code that opens walking or driving directions to your building on the IIT Bombay campus." />
+  <meta property="og:url" content="https://iitb-oss.github.io/iitbmap/qr/" />
+  <meta property="og:image" content="https://iitb-oss.github.io/iitbmap/icons/icon-512.png" />
+  <meta property="og:site_name" content="iitbmap" />
+  <meta name="twitter:card" content="summary" />
+  <meta name="theme-color" content="#fbfcf8" media="(prefers-color-scheme: light)" />
+  <meta name="theme-color" content="#141a16" media="(prefers-color-scheme: dark)" />
+  <script>
+    // same theme rule as the app, before first paint
+    (function () {
+      var pref = null;
+      try { pref = localStorage.getItem("iitbmap-theme"); } catch (e) {}
+      var dark = pref ? pref === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
+      document.documentElement.classList.toggle("dark", dark);
+    })();
+  </script>
+  <link rel="icon" type="image/png" href="/icons/favicon-32.png" />
+  <link rel="stylesheet" href="/src/index.css" />
+  <style>
+    .qr-card { break-inside: avoid; }
+    /* scanners need dark modules on light, in either theme */
+    .qr-code { background: #fff; color: #000; }
+    .qr-code svg { display: block; width: 100%; height: auto; }
+    .qr-card:target { outline: 3px solid var(--ring); outline-offset: 2px; }
+    /* unlayered, so these win over Tailwind's layered utilities */
+    @media print {
+      @page { margin: 12mm; }
+      .no-print { display: none; }
+      .qr-grid { grid-template-columns: repeat(3, 1fr); gap: 8mm; }
+      .qr-card:target { outline: none; }
+      /* a card's Print button prints it alone, large */
+      .print-one :is(.qr-group:not(:has(.printing)), .qr-card:not(.printing), h2) { display: none; }
+      .print-one .qr-grid { display: block; }
+      .print-one .printing { width: 120mm; margin: 20mm auto 0; padding: 10mm; }
+      .print-one .printing .qr-code { max-width: 80mm; }
+      .print-one .printing .name { font-size: 22pt; }
+      .print-one .printing :is(.muted, .brand) { font-size: 12pt; }
+    }
+  </style>
+</head>
+<body>
+  <div class="mx-auto flex max-w-5xl flex-col gap-6 px-4 py-6" style="padding-top: max(24px, env(safe-area-inset-top))">
+    <header class="no-print flex items-center gap-3">
+      <img src="/iitb-logo.svg" alt="IIT Bombay logo" class="size-10 shrink-0 rounded-md bg-white p-0.5" />
+      <div class="min-w-0 flex-1">
+        <h1 class="font-[family-name:var(--font-display)] text-2xl font-semibold leading-tight">QR codes for every building</h1>
+        <p class="text-sm text-muted-foreground">Print one for your door, a letter or an invitation. Scanning it opens walking or driving directions to the building.</p>
+      </div>
+      <a href="../" class="inline-flex min-h-11 shrink-0 items-center rounded-md border px-3 text-sm font-medium hover:bg-accent">Campus map</a>
+    </header>
+
+    <div class="no-print flex flex-wrap items-center gap-3">
+      <label class="min-w-0 flex-1">
+        <span class="sr-only">Find a building</span>
+        <input id="filter" type="search" placeholder="Find a building, hostel or cafe" autocomplete="off"
+          class="min-h-11 w-full rounded-md border bg-background px-3 text-base" />
+      </label>
+      <button id="print-all" type="button" class="min-h-11 rounded-md border px-3 text-sm font-medium hover:bg-accent">Print all shown</button>
+      <p id="count" class="w-full text-sm text-muted-foreground" role="status"></p>
+    </div>
+
+    <main id="groups" class="flex flex-col gap-8"></main>
+  </div>
+  <script type="module" src="./main.ts"></script>
+</body>
+</html>
