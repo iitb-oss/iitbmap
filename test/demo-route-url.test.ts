@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { directionsLink, readSharedRoute, writeSharedRoute } from "../demo/src/lib/route-url";
 import { MY_LOCATION_LABEL } from "../demo/src/lib/places";
+import { qrCardGroups } from "../demo/src/lib/qr-cards";
 
 describe("shared demo route URLs", () => {
   it("reads a complete directions request", () => {
@@ -36,5 +37,11 @@ describe("shared demo route URLs", () => {
       { from: "Main Gate", to: "Library", profile: "walk", routeIndex: 0 },
     );
     expect(url.href).toBe("https://map.example/?theme=dark&from=Main+Gate&to=Library&profile=walk#map");
+  });
+
+  it("sends every QR card's link to that card's place", () => {
+    const names = qrCardGroups().flatMap((g) => g.cards.map((c) => c.name));
+    const wrong = names.filter((n) => readSharedRoute(directionsLink("https://map.example/iitbmap/", n))?.to !== n);
+    expect(wrong).toEqual([]);
   });
 });

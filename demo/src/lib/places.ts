@@ -26,12 +26,17 @@ export const PLACE_NAMES = [...new Set([
   ...FOOD_NAMES,
 ])];
 
-/** The place a /b/<slug>/ share page is for; the first name per slug wins, as in share-pages.ts. */
+/** The place a /b/<slug>/ share page is for. */
 export function placeFromPathname(pathname: string): string | undefined {
   const slug = slugFromPathname(pathname);
-  // reversed, so the first name per slug is the one kept
+  return slug ? placeForSlug(slug) : undefined;
+}
+
+/** The place whose share page is b/<slug>/; the first name per slug wins. */
+export function placeForSlug(slug: string): string | undefined {
+  // reversed: Map keeps the last entry per key
   placeBySlug ??= new Map(PLACE_NAMES.map((name) => [buildingSlug(name), name] as const).reverse());
-  return slug ? placeBySlug.get(slug) : undefined;
+  return placeBySlug.get(slug);
 }
 let placeBySlug: Map<string, string> | undefined;
 

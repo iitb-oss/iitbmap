@@ -1,16 +1,13 @@
 import QRCode from "qrcode";
 import { BUILDING_ALIASES } from "../src/lib/aliases";
-import { BUILDING_GROUPS, FOOD_GROUPS } from "../src/lib/building-groups";
-import { buildingSlug } from "../src/lib/building-url";
 import { encodeDigipin } from "../src/lib/digipin";
 import { searchMatches } from "../src/lib/fuzzy";
-import { findPlaceCentroid } from "../src/lib/places";
+import { qrCardGroups } from "../src/lib/qr-cards";
 import { directionsLink } from "../src/lib/route-url";
 import { el } from "../src/lib/utils";
 
 // canonical site: printed codes outlive any one deployment
 const SITE = new URL("../", document.querySelector<HTMLLinkElement>('link[rel="canonical"]')!.href);
-const groups = [...BUILDING_GROUPS, { label: "Food", names: FOOD_GROUPS.flatMap((g) => g.names) }];
 const root = document.getElementById("groups")!;
 const LOGO = `${import.meta.env.BASE_URL}iitb-logo.svg`;
 
@@ -34,17 +31,11 @@ function addCard(grid: HTMLElement, name: string, slug: string, centroid: [numbe
   };
 }
 
-for (const group of groups) {
+for (const group of qrCardGroups()) {
   const section = el(root, "section", { className: "qr-group flex flex-col gap-3" });
   el(section, "h2", { className: "font-[family-name:var(--font-display)] text-xl font-semibold", textContent: group.label });
   const grid = el(section, "div", { className: "qr-grid grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4" });
-  for (const name of group.names) {
-    const slug = buildingSlug(name);
-    // one card per share page; first name wins, as in share-pages.ts
-    if (document.getElementById(slug)) continue;
-    const centroid = findPlaceCentroid(name);
-    if (centroid) addCard(grid, name, slug, centroid);
-  }
+  for (const card of group.cards) addCard(grid, card.name, card.slug, card.centroid);
 }
 
 // print in the light theme; scanners need dark modules on light

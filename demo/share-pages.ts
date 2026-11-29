@@ -11,7 +11,7 @@ import { buildingScene, esc, loadBasemap, sceneSvg, sceneView } from "./og/rende
 import { shareMetaTags } from "./og/meta";
 import { buildingPath, buildingSlug, placeLink } from "./src/lib/building-url";
 import { encodeDigipin } from "./src/lib/digipin";
-import { findPlace, PLACE_NAMES, SITE_TITLE } from "./src/lib/places";
+import { findPlace, PLACE_NAMES, placeForSlug, SITE_TITLE } from "./src/lib/places";
 import { routeLink } from "./src/lib/route-url";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -96,14 +96,11 @@ export function sharePages(): Plugin {
       const reachUrl = staticPages[0];
 
       const jobs: (() => Promise<void>)[] = [];
-      const seen = new Set<string>();
       const urls = [siteUrl, ...staticPages];
       const places: string[] = [];
       for (const name of PLACE_NAMES) {
-        const slug = buildingSlug(name);
-        // first feature per slug wins, like the app's name lookup
-        if (seen.has(slug)) continue;
-        seen.add(slug);
+        // one page per slug, under the name the app reads back
+        if (placeForSlug(buildingSlug(name)) !== name) continue;
         const feature = findPlace(name)!;
         const url = new URL(buildingPath(name), siteUrl).href;
         // same point the app routes to
@@ -142,7 +139,7 @@ export function sharePages(): Plugin {
       fs.writeFileSync(path.join(outDir, "llms.txt"), llmsTxt(siteUrl, places));
       // ponytail: crawlers read robots.txt only at a host root
       fs.writeFileSync(path.join(outDir, "robots.txt"), `User-agent: *\nAllow: /\n\nSitemap: ${siteUrl}sitemap.xml\n`);
-      console.log(`share-pages: wrote ${seen.size} place pages, sitemap.xml, llms.txt and robots.txt`);
+      console.log(`share-pages: wrote ${places.length} place pages, sitemap.xml, llms.txt and robots.txt`);
     },
   };
 }
