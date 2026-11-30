@@ -16,6 +16,10 @@ interface Look {
   height?: number;
   /** Default: a flat roof cap. "vault" arches and "gable" pitches across the short side. */
   roof?: Tiers | "vault" | "gable";
+  /** A gable's rise over the building's width; default GABLE_RISE. */
+  pitch?: number;
+  /** Roof vaults in a row along the longest side; their box in metres from the centroid. */
+  vaults?: { count: number; along: [number, number]; across: [number, number] };
   /** Walls only around the edge, this fraction of the footprint left open in the middle. */
   courtyard?: number;
   /** A temple: a sanctum on a paved plinth under a stepped shikhara with a saffron flag. */
@@ -26,6 +30,8 @@ const SHIKHARA: Tiers = [[0.42, 2.6], [0.34, 2.2], [0.26, 2], [0.18, 1.8], [0.09
 // the Gowshala's pitched roof
 const HIP: Tiers = [[0.86, 0.9], [0.62, 0.9], [0.36, 0.8]];
 const SHED: Look = { pattern: "ribs", height: 6, roof: "gable" };
+// monsoon sheds over the department slabs' flat roofs
+const SLAB: Look = { pattern: "bands", roof: "gable", pitch: 0.08 };
 
 /** Buildings shaped after the 2014 illustrated campus map (Shishir Bhagade), coloured by buildingKind. */
 export const LANDMARK_LOOKS: Record<string, Look> = {
@@ -44,6 +50,23 @@ export const LANDMARK_LOOKS: Record<string, Look> = {
   "RM Lab": SHED,
   "Ortho Cad Lab": SHED,
   "F1 Shed , Virtual Labs": SHED,
+  "Fluid Mechanics and fluid power lab": SHED,
+  "ENELEK Power Sine lab": SHED,
+  "Refrigeration and Cryogencis lab": SHED,
+  "Hydraulics Lab": SHED,
+  "Energy Systems Lab": SHED,
+  "Thermodynamics lab": SHED,
+  // shell vaults over the middle of the long slab
+  "Nandan Nilekani Main Building": { pattern: "bands", vaults: { count: 7, along: [-14, 19], across: [-10.7, 3.6] } },
+  "Mechanical Engineering Department": SLAB,
+  "Department of Civil engineering": SLAB,
+  "Department of Electrical engineering": SLAB,
+  "Department of Metalurgical and Material Science Engineering": SLAB,
+  "Aerospace Engineering (Annex) + HSS": SLAB,
+  "Department of Physics": SLAB,
+  "Mathematics Department": SLAB,
+  // the pavilion on the cricket ground
+  Gymkhana: SLAB,
 };
 
 /** By OSM building tag, after LANDMARK_LOOKS. */
@@ -63,6 +86,7 @@ const VAULT_SLABS = 7;
 const VAULT_RISE = 0.35;
 const GABLE_SLABS = 5;
 const GABLE_RISE = 0.2;
+const ROOF_VAULT_SLABS = 4;
 
 type Frame = ReturnType<typeof frame>;
 
@@ -97,15 +121,20 @@ function scaleRing({ ring, local, back }: Frame, s: number, across = false): Pos
 }
 
 /** A barrel vault or a gable as slabs narrowing across the short side, sized to the building's width. */
-function arch({ ring, local }: Frame, shape: "vault" | "gable"): Tiers {
+function arch({ ring, local }: Frame, shape: "vault" | "gable", pitch = GABLE_RISE): Tiers {
   const across = ring.map((p) => local(p)[1]);
   const width = (Math.max(...across) - Math.min(...across)) * M_PER_DEG;
   if (shape === "gable") {
-    return Array.from({ length: GABLE_SLABS }, (_, i) => [1 - (i + 0.5) / GABLE_SLABS, (width * GABLE_RISE) / GABLE_SLABS]);
+    return Array.from({ length: GABLE_SLABS }, (_, i) => [1 - (i + 0.5) / GABLE_SLABS, (width * pitch) / GABLE_SLABS]);
   }
+  return vault(width, VAULT_SLABS);
+}
+
+/** A barrel vault this wide as slabs: fraction of the width, rise in metres. */
+function vault(width: number, slabs: number): Tiers {
   const rise = width * VAULT_RISE;
-  const angle = (i: number) => (i / VAULT_SLABS) * (Math.PI / 2);
-  return Array.from({ length: VAULT_SLABS }, (_, i) => [
+  const angle = (i: number) => (i / slabs) * (Math.PI / 2);
+  return Array.from({ length: slabs }, (_, i) => [
     Math.cos((angle(i) + angle(i + 1)) / 2),
     rise * (Math.sin(angle(i + 1)) - Math.sin(angle(i))),
   ]);
@@ -146,11 +175,25 @@ export function landmarkParts(): FeatureCollection<Polygon> {
       add(1, 0, (top = look.height ?? p.levels * STOREY_M), tone, look.pattern);
     }
     const arched = typeof look.roof === "string";
-    const tiers = typeof look.roof === "string" ? arch(fr, look.roof) : look.roof ?? ROOF_CAP;
+    const tiers = typeof look.roof === "string" ? arch(fr, look.roof, look.pitch) : look.roof ?? ROOF_CAP;
     tiers.forEach(([s, rise], i) =>
       features.push(part(p.name, [scaleRing(fr, s, arched), ...hole], top, (top += rise), i === tiers.length - 1 || arched ? roof : tone)),
     );
     if (look.shrine) add(FLAG.scale, top, top + FLAG.height, "saffron");
+    if (look.vaults) {
+      const { count, along: [a0, a1], across: [b0, b1] } = look.vaults;
+      const width = (a1 - a0) / count;
+      const at = (a: number, b: number) => fr.back(a / M_PER_DEG, b / M_PER_DEG);
+      const slabs = vault(width, ROOF_VAULT_SLABS);
+      for (let i = 0; i < count; i++) {
+        const mid = a0 + (i + 0.5) * width;
+        let z = top;
+        for (const [s, rise] of slabs) {
+          const lo = mid - (width / 2) * s, hi = mid + (width / 2) * s;
+          features.push(part(p.name, [[at(lo, b0), at(hi, b0), at(hi, b1), at(lo, b1), at(lo, b0)]], z, (z += rise), roof));
+        }
+      }
+    }
   }
   return { type: "FeatureCollection", features };
 }

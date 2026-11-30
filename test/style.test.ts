@@ -172,6 +172,17 @@ describe("landmarkParts", () => {
     expect(parts("SAC")[0].geometry.coordinates).toHaveLength(2);
   });
 
+  it("sets the Main Building's vaults on its roof, inside the footprint", () => {
+    const [walls, cap, ...vaults] = parts("Nandan Nilekani Main Building");
+    expect(vaults).toHaveLength(7 * 4);
+    expect(vaults[0].properties).toMatchObject({ base: cap.properties!.height, tone: "buildingRoof" });
+    const xs = walls.geometry.coordinates[0].map((p) => p[0]), ys = walls.geometry.coordinates[0].map((p) => p[1]);
+    const [minX, maxX, minY, maxY] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+    for (const [x, y] of vaults.flatMap((f) => f.geometry.coordinates[0])) {
+      expect(x > minX && x < maxX && y > minY && y < maxY).toBe(true);
+    }
+  });
+
   it("names only buildings that exist, so a rename can't silently drop a look", () => {
     const names = new Set(IITB_BUILDINGS.features.map((f) => f.properties!.name));
     expect(Object.keys(LANDMARK_LOOKS).filter((n) => !names.has(n))).toEqual([]);
