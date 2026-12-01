@@ -1,4 +1,5 @@
 import { applyMapEdits, IITB_EDITS, type MapEdits } from "../../../src/index";
+import { downloadBlob } from "./utils";
 
 const KEY = "iitbmap-edits";
 
@@ -30,11 +31,7 @@ export const round = ([lng, lat]: number[]): [number, number] => [+lng.toFixed(7
 
 /** Downloads the working copy; commit it as src/iitb-edits.json. */
 export function downloadEdits(edits: MapEdits): void {
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(new Blob([JSON.stringify(edits, null, 1) + "\n"], { type: "application/json" }));
-  a.download = "iitb-edits.json";
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href));
+  downloadBlob(new Blob([JSON.stringify(edits, null, 1) + "\n"], { type: "application/json" }), "iitb-edits.json");
 }
 
 // at import, before places.ts and the building list read the data
