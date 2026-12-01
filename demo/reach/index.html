@@ -27,6 +27,13 @@
   <meta name="theme-color" content="#fbfcf8" media="(prefers-color-scheme: light)" />
   <meta name="theme-color" content="#141a16" media="(prefers-color-scheme: dark)" />
   <script>
+    // reach/?to=<place> is a map link: the walk from the Main Gate
+    (function () {
+      var to = new URLSearchParams(location.search).get("to");
+      if (to) location.replace("../?" + new URLSearchParams({ from: "Main Gate (Gate 2)", to: to, profile: "walk" }));
+    })();
+  </script>
+  <script>
     // same theme rule as the app, before first paint
     (function () {
       var pref = null;
@@ -367,9 +374,9 @@
   </div>
   <p id="share-status" role="status" class="fixed bottom-4 left-1/2 -translate-x-1/2 rounded-md bg-primary px-3 py-2 text-sm text-primary-foreground empty:hidden"></p>
   <script>
-    // ?to=<place> turns the last step into a walking route from the Main Gate
+    // ?for=<place> turns the last step into a walking route from the Main Gate
     (function () {
-      var to = new URLSearchParams(location.search).get("to");
+      var to = new URLSearchParams(location.search).get("for");
       var walk = document.getElementById("walk");
       if (to) {
         walk.href = "../?" + new URLSearchParams({ from: walk.dataset.from, to: to, profile: "walk" });

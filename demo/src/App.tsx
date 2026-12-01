@@ -1116,7 +1116,7 @@ export default function App() {
               <img src={`${import.meta.env.BASE_URL}iitb-logo.svg`} alt="IIT Bombay logo" className="size-9 shrink-0 rounded-md bg-white p-0.5" />
               <h1 className="flex-1 text-sm font-semibold leading-tight">IIT&nbsp;Bombay Campus&nbsp;Map</h1>
               <Button variant="ghost" size="sm" asChild>
-                <a href={`${import.meta.env.BASE_URL}reach/${toName ? `?to=${encodeURIComponent(toName)}` : ""}`}>
+                <a href={`${import.meta.env.BASE_URL}reach/${toName ? `?for=${encodeURIComponent(toName)}` : ""}`}>
                   <TrainFront className="size-4" />
                   Getting here
                 </a>
