@@ -36,7 +36,6 @@ export default defineConfig({
   root: "demo",
   publicDir: "../assets",
   server: { port: 5183 },
-  // ponytail: checked at server start; restart after symlinking tiles in
   define: { "import.meta.env.VITE_LOCAL_TILES": JSON.stringify(fs.existsSync(path.resolve(__dirname, "assets/tiles"))) },
   plugins: [react(), tailwindcss(), loadHints(), sharePages()],
   resolve: { alias: { "@": path.resolve(__dirname, "demo/src") } },

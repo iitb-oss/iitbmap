@@ -137,7 +137,6 @@ export function sharePages(): Plugin {
       const sitemap = urls.map((u) => `  <url><loc>${esc(u)}</loc></url>`).join("\n");
       fs.writeFileSync(path.join(outDir, "sitemap.xml"), `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${sitemap}\n</urlset>\n`);
       fs.writeFileSync(path.join(outDir, "llms.txt"), llmsTxt(siteUrl, places));
-      // ponytail: crawlers read robots.txt only at a host root
       fs.writeFileSync(path.join(outDir, "robots.txt"), `User-agent: *\nAllow: /\n\nSitemap: ${siteUrl}sitemap.xml\n`);
       console.log(`share-pages: wrote ${places.length} place pages, sitemap.xml, llms.txt and robots.txt`);
     },

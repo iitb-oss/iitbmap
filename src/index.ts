@@ -25,6 +25,8 @@ export {
   sportsLayers,
   ADDED_BUILDINGS_LAYER_ID,
   addedBuildingsLayer,
+  ADDED_PARKING_LAYER_ID,
+  addedParkingLayer,
   BUILDINGS_3D_LAYER_ID,
   buildings3dLayer,
   BUILDINGS_3D_ROOF_LAYER_ID,

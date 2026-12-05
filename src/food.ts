@@ -94,7 +94,7 @@ export function foodLayers(opts: { dark?: boolean } = {}): [CircleLayerSpecifica
       layout: {
         "text-field": ["step", ["zoom"], label(FLOOR, APP), FOOD_HOURS_MIN_ZOOM, label(FLOOR, subline("hours"), APP)],
         "text-font": ["Inter Regular"],
-        "text-size": ["interpolate", ["linear"], ["zoom"], FOOD_LABEL_MIN_ZOOM, 11, 18, 14],
+        "text-size": ["interpolate", ["linear"], ["zoom"], FOOD_LABEL_MIN_ZOOM, 12, 18, 14],
         "text-max-width": 8,
         // beside the dot, on whichever side is clear
         "text-variable-anchor": ["left", "right", "top", "bottom"],

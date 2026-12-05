@@ -229,7 +229,6 @@ export function routeSteps(route: Route, destination?: string): RouteStep[] {
   // cumulative metres along the route at each point
   const along = [0];
   for (let i = 1; i < pts.length; i++) along.push(along[i - 1] + haversineMeters(pts[i - 1], pts[i]));
-  // ponytail: scaled to the routed total; chords miss small wiggles
   const scale = along[pts.length - 1] > 0 ? route.distanceMeters / along[pts.length - 1] : 1;
   // the point LOOK_M away from pts[i] (dir -1 back, +1 ahead), or the route's end
   const reach = (i: number, dir: 1 | -1) => {

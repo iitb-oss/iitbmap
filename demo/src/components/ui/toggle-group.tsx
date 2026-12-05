@@ -26,7 +26,7 @@ function ToggleGroupItem({ className, children, ...props }: React.ComponentProps
         "inline-flex items-center justify-center gap-1.5 rounded-sm px-3 py-2.5 pointer-coarse:min-h-11 text-sm font-medium whitespace-nowrap transition-colors outline-none",
         "text-muted-foreground hover:bg-accent hover:text-accent-foreground",
         "data-[state=on]:bg-primary data-[state=on]:text-primary-foreground",
-        "focus-visible:ring-ring/50 focus-visible:ring-[3px]",
+        "focus-visible:ring-ring focus-visible:ring-2",
         "disabled:pointer-events-none disabled:opacity-50",
         // stacked options (route choices) wrap under large text
         "data-[orientation=vertical]:justify-start data-[orientation=vertical]:text-left data-[orientation=vertical]:whitespace-normal",

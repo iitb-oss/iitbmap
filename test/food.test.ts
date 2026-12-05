@@ -25,7 +25,6 @@ describe("IITB_FOOD", () => {
   });
 
   it("uses names the Latin-only Inter glyphs can draw", () => {
-    // ponytail: Latin-1 plus general punctuation; widen if the glyph set grows
     for (const name of FOOD_NAMES) expect(name, name).toMatch(/^[ -ÿ‐-‧]+$/);
   });
 });

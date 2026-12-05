@@ -50,7 +50,7 @@ export const ATTRIBUTION =
 /** Campus layer colors; also used by link previews. */
 export const PALETTE = {
   light: {
-    green: "#c7dcb4", parking: "#d5dccf", water: "#a9cfe0", line: "#ffffff", path: "#a39e90",
+    green: "#c7dcb4", parking: "#c9c4d6", water: "#a9cfe0", line: "#ffffff", path: "#a39e90",
     building: "#b9b3a6", academic: "#c98a5e", hostel: "#7d8fbf", residence: "#c9c2b2", boundary: "#1d5fd6",
     pipeline: "#3b9be8", routeAlt: "#55616b",
     // the route in the UI's ink, which no map feature uses; the destination pin in the temple-flag saffron
@@ -60,7 +60,7 @@ export const PALETTE = {
     court: "#9fb393", courtHard: "#a88a80", pool: "#9cc8d6", poolRim: "#ebe8df", lane: "#fbfaf4",
   },
   dark: {
-    green: "#263a29", parking: "#2a332c", water: "#1d3b4c", line: "#3a443c", path: "#5c655c",
+    green: "#263a29", parking: "#3b3748", water: "#1d3b4c", line: "#3a443c", path: "#5c655c",
     building: "#45433d", academic: "#b07450", hostel: "#5e6fa0", residence: "#4a4a42", boundary: "#f2c94c",
     pipeline: "#4fa8f0", routeAlt: "#9aa7b2",
     route: "#e3e9e0", pin: "#f0952e", markerFill: "#1b221d",
@@ -186,7 +186,7 @@ export function sportsLayers(dark = false): (FillLayerSpecification | LineLayerS
       id: "sports-label", type: "symbol", source: SPORTS_SOURCE_ID, minzoom: SPORTS_DETAIL_MIN_ZOOM,
       // only pitches and pools carry names
       filter: ["has", "name"],
-      layout: { "text-field": ["get", "name"], "text-font": ["Inter Regular"], "text-size": 11, "text-max-width": 8 },
+      layout: { "text-field": ["get", "name"], "text-font": ["Inter Regular"], "text-size": 12, "text-max-width": 8 },
       paint: {
         "text-color": c.lane,
         "text-halo-color": surface,
@@ -229,9 +229,21 @@ export function roadWidthLayer(dark = false): SymbolLayerSpecification {
       "symbol-placement": "line",
       "text-field": ["concat", ["to-string", ["get", "width_m"]], " m wide"],
       "text-font": ["Inter Regular"],
-      "text-size": 10,
+      "text-size": 12,
     },
     paint: { "text-color": c.path, "text-halo-color": dark ? MAP_BG_DARK : MAP_BG, "text-halo-width": 1.4, "text-halo-blur": 0.2 },
+  };
+}
+
+export const ADDED_PARKING_LAYER_ID = "parking-added";
+
+/** Parking lots the tiles lack (IITB_EDITS areas marked parking), in the tiles' parking colour. */
+export function addedParkingLayer(dark = false): FillLayerSpecification {
+  const c = dark ? PALETTE.dark : PALETTE.light;
+  return {
+    id: ADDED_PARKING_LAYER_ID, type: "fill", source: BUILDINGS_SOURCE_ID,
+    filter: ["has", "parking"],
+    paint: { "fill-color": c.parking, "fill-outline-color": c.line },
   };
 }
 
@@ -269,7 +281,6 @@ export function buildings3dLayer(dark = false): FillExtrusionLayerSpecification 
     paint: {
       // drawn by registerCampusImages, in the kind's colour
       "fill-extrusion-pattern": ["concat", "iitb-bands-", byKind(KIND_NAMES), dark ? "-dark" : "-light"],
-      // ponytail: a "2+ storeys" minimum (3 levels) is drawn at 3; the housing listings give no more
       "fill-extrusion-height": BUILDING_HEIGHT,
       "fill-extrusion-opacity": 0.9,
     },
@@ -359,8 +370,10 @@ export function setBuildings3d(map: MaplibreMap, on: boolean): void {
 }
 
 /** Label and extrude only these building names; null shows all. */
-export function filterBuildings(map: MaplibreMap, names: string[] | null): void {
+/** The label of the building named captioned is left off; the demo's pin caption shows it. */
+export function filterBuildings(map: MaplibreMap, names: string[] | null, captioned?: string): void {
   const only: ExpressionSpecification | null = names && ["in", ["get", "name"], ["literal", names]];
+  const labels: string[] = [BUILDING_LABEL_LAYER_ID, PINNED_LABEL_LAYER_ID];
   for (const [id, base] of [
     [BUILDING_LABEL_LAYER_ID, BUILDING_LABEL_FILTER],
     [PINNED_LABEL_LAYER_ID, BUILDING_LABEL_FILTER],
@@ -369,7 +382,11 @@ export function filterBuildings(map: MaplibreMap, names: string[] | null): void 
     [LANDMARK_WALLS_LAYER_ID, LANDMARK_WALLS_FILTER],
     [LANDMARK_SOLIDS_LAYER_ID, LANDMARK_SOLIDS_FILTER],
   ] as const) {
-    if (map.getLayer(id)) map.setFilter(id, only ? ["all", base, only] : base);
+    if (!map.getLayer(id)) continue;
+    const parts: ExpressionSpecification[] = [base as ExpressionSpecification];
+    if (only) parts.push(only);
+    if (captioned && labels.includes(id)) parts.push(["!=", ["get", "name"], captioned]);
+    map.setFilter(id, parts.length > 1 ? ["all", ...parts] : base);
   }
 }
 
@@ -395,6 +412,7 @@ function themedLayers(dark: boolean): LayerSpecification[] {
   return [
     { id: "bg", type: "background", paint: { "background-color": dark ? MAP_BG_DARK : MAP_BG } },
     ...campusLayers(dark),
+    addedParkingLayer(dark),
     ...sportsLayers(dark),
     pipelineLayer(dark),
     addedBuildingsLayer(dark),

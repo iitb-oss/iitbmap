@@ -19,7 +19,7 @@ describe("searchNames", () => {
   });
 
   it.each([
-    ["cse", "Computer Science & Engineering Center (New)"],
+    ["cse", "Computing Complex (CC)"],
     ["ese", "Department of Energy Science and Engineering"],
     ["bsbe", "Department of Bio sciences and Bio engineering"],
     ["kcdh", "KReSIT"],
