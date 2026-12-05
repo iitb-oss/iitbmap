@@ -21,6 +21,12 @@
 }
 
 @custom-variant dark (&:where(.dark, .dark *));
+/* phones in either orientation; matches FOLD_SCREEN in App.tsx */
+@custom-variant compact {
+  @media (max-width: 639px), (max-height: 500px) {
+    @slot;
+  }
+}
 
 :root {
   /* sage neutrals biased toward the campus greens; ink as primary, brick for focus */
@@ -103,7 +109,7 @@
 
 @layer base {
   * {
-    @apply border-border outline-ring/50;
+    @apply border-border outline-ring;
   }
   /* inherits to all text */
   body {
@@ -173,7 +179,7 @@ body,
 .food-popup {
   display: grid;
   gap: 2px;
-  font-size: 13px;
+  font-size: 0.875rem;
 }
 .food-popup a {
   text-decoration: underline;
@@ -201,7 +207,7 @@ body,
 }
 .maplibregl-ctrl-group button:focus:focus-visible,
 .maplibregl-ctrl-attrib-button:focus:focus-visible {
-  box-shadow: 0 0 0 3px color-mix(in oklab, var(--ring) 50%, transparent);
+  box-shadow: 0 0 0 2px var(--ring);
 }
 .maplibregl-ctrl-group button:focus:not(:focus-visible),
 .maplibregl-ctrl-attrib-button:focus:not(:focus-visible) {
@@ -263,7 +269,7 @@ body,
   left: 50%;
   display: flex;
   width: max-content;
-  max-width: 14rem;
+  max-width: min(14rem, 100vw - 24px);
   flex-direction: column;
   padding: 0.25rem 0.5rem;
   border: 1px solid var(--border);
@@ -290,6 +296,12 @@ body,
 }
 
 @media (pointer: coarse) {
+  /* 44px touch area around the 24px attribution toggle */
+  .maplibregl-ctrl-attrib-button::after {
+    content: "";
+    position: absolute;
+    inset: -10px;
+  }
   .maplibregl-ctrl-group button {
     width: 44px;
     height: 44px;

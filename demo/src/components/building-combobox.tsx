@@ -4,7 +4,9 @@ import { Input } from "@/components/ui/input";
 import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover";
 import { Command, CommandList, CommandEmpty, CommandItem } from "@/components/ui/command";
 import { cn } from "@/lib/utils";
+import { decodeDigipin } from "@/lib/digipin";
 import { searchMatches } from "@/lib/fuzzy";
+import { MY_LOCATION_LABEL } from "@/lib/places";
 import { BUILDING_ALIASES } from "@/lib/aliases";
 import { officeHit, roomDetail } from "@/lib/rooms";
 
@@ -12,11 +14,12 @@ function highlightMatch(name: string, query: string): React.ReactNode {
   const i = name.toLowerCase().indexOf(query.toLowerCase());
   if (!query || i === -1) return name;
   return (
-    <>
+    // one element; the row's flex gap would split the name around the match
+    <span>
       {name.slice(0, i)}
       <mark className="bg-transparent font-semibold text-primary">{name.slice(i, i + query.length)}</mark>
       {name.slice(i + query.length)}
-    </>
+    </span>
   );
 }
 
@@ -29,7 +32,7 @@ function twoLine(label: string, detail: string): React.ReactNode {
   );
 }
 
-/** A suggestion listed above the name matches, such as a room. */
+/** A suggestion listed after the name matches, such as a room. */
 export interface ExtraSuggestion {
   key: string;
   label: string;
@@ -60,27 +63,32 @@ export function BuildingCombobox({ id, value, onValueChange, onAliasPick, buildi
   const [open, setOpen] = React.useState(false);
   const [highlightedIndex, setHighlightedIndex] = React.useState(0);
 
+  // the list lags the field, which shows each key at once
+  const query = React.useDeferredValue(value);
   const items = React.useMemo(
     () => [
-      ...extra.map((s) => ({
-        key: s.key,
-        current: false,
-        onSelect: s.onSelect,
-        content: twoLine(s.label, s.detail),
-      })),
-      ...searchMatches(value, buildingNames, BUILDING_ALIASES).map(({ name, alias }) => ({
+      // places first: people mostly search for a building
+      ...searchMatches(query, buildingNames, BUILDING_ALIASES).map(({ name, alias }) => ({
         key: name,
         current: name === value,
         onSelect: () => {
           onValueChange(name);
           if (alias) onAliasPick?.(alias);
         },
-        content: alias ? twoLine(alias, `in ${officeDetail(alias) ?? name}`) : highlightMatch(name, value),
+        content: alias ? twoLine(alias, `in ${officeDetail(alias) ?? name}`) : highlightMatch(name, query),
+      })),
+      ...extra.map((s) => ({
+        key: s.key,
+        current: false,
+        onSelect: s.onSelect,
+        content: twoLine(s.label, s.detail),
       })),
     ],
-    [extra, value, buildingNames, onValueChange, onAliasPick],
+    [extra, query, value, buildingNames, onValueChange, onAliasPick],
   );
-  const showPopover = open && items.length > 0;
+  // a DIGIPIN and my location are places with no match
+  const noMatch = !items.length && query === value && !!value.trim() && !decodeDigipin(value) && value.trim() !== MY_LOCATION_LABEL;
+  const showPopover = open && (items.length > 0 || noMatch);
 
   React.useEffect(() => setHighlightedIndex(0), [items]);
 
@@ -101,6 +109,7 @@ export function BuildingCombobox({ id, value, onValueChange, onAliasPick, buildi
           value={value}
           placeholder={placeholder}
           autoComplete="off"
+          maxLength={120}
           role="combobox"
           aria-expanded={showPopover}
           aria-autocomplete="list"
@@ -132,7 +141,7 @@ export function BuildingCombobox({ id, value, onValueChange, onAliasPick, buildi
         />
       </PopoverAnchor>
       <PopoverContent
-        className="w-[--radix-popover-trigger-width] p-0"
+        className="w-auto max-w-[calc(100vw-24px)] min-w-(--radix-popover-trigger-width) p-0"
         onOpenAutoFocus={(e) => e.preventDefault()}
         onInteractOutside={(e) => {
           if (e.target instanceof HTMLElement && e.target.id === id) e.preventDefault();
@@ -140,7 +149,10 @@ export function BuildingCombobox({ id, value, onValueChange, onAliasPick, buildi
       >
         <Command shouldFilter={false}>
           <CommandList id={listboxId}>
-            <CommandEmpty>No place matches. Try a short name like CSE, or a DIGIPIN.</CommandEmpty>
+            <CommandEmpty className="px-3 py-3 text-left text-sm text-muted-foreground">
+              No place matches. Try a short name like CSE, or <span className="pointer-coarse:hidden">right-click</span>
+              <span className="hidden pointer-coarse:inline">press and hold</span> the map to drop a pin.
+            </CommandEmpty>
             {items.map((item, i) => (
               <CommandItem
                 key={item.key}

@@ -58,7 +58,7 @@ function llmsTxt(siteUrl: string, places: string[]): string {
 - A place: ${page} (each place below has its own page with a map preview).
 - Directions: \`from\`, \`to\` and \`profile=walk\` (or \`drive\`, which respects one-way roads), for example ${route}. A place is a name from the list below or a DIGIPIN on campus.
 - A room in a building: add \`room=<room number>\`, for example ${placeLink(siteUrl, ex.to, ex.room).href}.
-- How to reach IIT Bombay (airports, metro, train, bus, auto, fares): ${siteUrl}reach/, with a walking route from the Main Gate via \`?to=<place>\`.
+- How to reach IIT Bombay (airports, metro, train, bus, auto, fares): ${siteUrl}reach/. \`reach/?to=<place>\` opens the map with the walking route from the Main Gate to that place.
 - Embed the map in a page: \`<iframe src="${siteUrl}b/<slug>/?embed">\`.
 - [Sitemap](${siteUrl}sitemap.xml)
 - [Source code](https://github.com/iitb-oss/iitbmap)
@@ -137,7 +137,6 @@ export function sharePages(): Plugin {
       const sitemap = urls.map((u) => `  <url><loc>${esc(u)}</loc></url>`).join("\n");
       fs.writeFileSync(path.join(outDir, "sitemap.xml"), `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${sitemap}\n</urlset>\n`);
       fs.writeFileSync(path.join(outDir, "llms.txt"), llmsTxt(siteUrl, places));
-      // ponytail: crawlers read robots.txt only at a host root
       fs.writeFileSync(path.join(outDir, "robots.txt"), `User-agent: *\nAllow: /\n\nSitemap: ${siteUrl}sitemap.xml\n`);
       console.log(`share-pages: wrote ${places.length} place pages, sitemap.xml, llms.txt and robots.txt`);
     },

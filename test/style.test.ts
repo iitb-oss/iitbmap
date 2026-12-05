@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { BUILDING_LABEL_FILTER, BUILDING_LABEL_LAYER_ID, IITB_BUILDINGS } from "../src/buildings";
 import { STOREY_M } from "../src/geo";
 import { LANDMARK_LOOKS, landmarkParts } from "../src/landmarks";
-import { addedBuildingsLayer, BUILDINGS_3D_LAYER_ID, buildings3dLayer, buildings3dRoofLayer, PALETTE, campusLayers, filterBuildings, getCampusStyle, mergeCampusLayers } from "../src/style";
+import { addedBuildingsLayer, addedParkingLayer, BUILDINGS_3D_LAYER_ID, buildings3dLayer, buildings3dRoofLayer, PALETTE, campusLayers, filterBuildings, getCampusStyle, mergeCampusLayers } from "../src/style";
 
 describe("campusLayers", () => {
   it("defines one layer per campus source-layer, bottom to top", () => {
@@ -38,6 +38,14 @@ describe("campusLayers", () => {
       expect(fill[0]).toBe("match");
       const colors = [fill[3], fill[5], fill[7], fill[8]];
       expect(new Set(colors).size).toBe(4);
+    }
+  });
+
+  it("draws added parking lots in the tiles' parking colour, apart from every building kind", () => {
+    for (const dark of [false, true]) {
+      const c = PALETTE[dark ? "dark" : "light"];
+      expect(addedParkingLayer(dark).paint!["fill-color"]).toBe(c.parking);
+      expect([c.building, c.academic, c.hostel, c.residence, c.green, c.water]).not.toContain(c.parking);
     }
   });
 
@@ -142,6 +150,14 @@ describe("filterBuildings", () => {
     filterBuildings(map, null);
     expect(filters.get(BUILDINGS_3D_LAYER_ID)).toEqual(buildings3dLayer().filter);
     expect(filters.get(BUILDING_LABEL_LAYER_ID)).toEqual(BUILDING_LABEL_FILTER);
+  });
+
+  it("leaves the captioned building's label off, and only its label", () => {
+    const filters = new Map<string, unknown>();
+    const map = { getLayer: () => ({}), setFilter: (id: string, f: unknown) => filters.set(id, f) } as never;
+    filterBuildings(map, null, "Hostel 1");
+    expect(filters.get(BUILDING_LABEL_LAYER_ID)).toEqual(["all", BUILDING_LABEL_FILTER, ["!=", ["get", "name"], "Hostel 1"]]);
+    expect(filters.get(BUILDINGS_3D_LAYER_ID)).toEqual(buildings3dLayer().filter);
   });
 });
 

@@ -108,7 +108,7 @@ export function buildingLabelLayer(opts: { dark?: boolean; pinned?: boolean } = 
           ["get", "name"]],
       ],
       "text-font": ["Inter Regular"],
-      "text-size": ["interpolate", ["linear"], ["zoom"], MIN_ZOOM, 11, 18, 16],
+      "text-size": ["interpolate", ["linear"], ["zoom"], MIN_ZOOM, 12, 18, 16],
       "text-max-width": 8,
       "symbol-avoid-edges": true,
       // housing blocks yield to everything else

@@ -90,7 +90,13 @@ export const BuildingList = React.memo(function BuildingList({
     closeRef.current?.focus();
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && close();
     document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
+    // Tab and screen readers stay in the sheet
+    const behind = Array.from(document.querySelectorAll<HTMLElement>('#map, [aria-label="Search and directions"]'));
+    for (const el of behind) el.inert = true;
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      for (const el of behind) el.inert = false;
+    };
   }, [open, wide]);
 
   const pick = (name: string) => {
@@ -125,10 +131,12 @@ export const BuildingList = React.memo(function BuildingList({
       {!wide && <div className="fixed inset-0 z-20 bg-black/30" aria-hidden onClick={close} />}
       <section
         id="building-list"
+        role={wide ? undefined : "dialog"}
+        aria-modal={wide ? undefined : true}
         aria-label={`All ${noun}`}
         className={cn(
           "z-20 flex flex-col overflow-hidden border bg-card text-card-foreground shadow-[var(--float-shadow)]",
-          wide ? "absolute w-[300px] rounded-lg" : "fixed inset-x-0 bottom-0 h-[72dvh] rounded-t-xl border-b-0",
+          wide ? "absolute w-[300px] rounded-lg" : "fixed inset-x-0 bottom-0 max-h-[72dvh] rounded-t-xl border-b-0 pb-[env(safe-area-inset-bottom)]",
         )}
         style={
           wide
@@ -163,6 +171,7 @@ export const BuildingList = React.memo(function BuildingList({
         <div className="shrink-0 border-b px-3 py-2">
           <Input
             type="search"
+            maxLength={120}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder={`Filter ${noun}`}
@@ -197,7 +206,7 @@ export const BuildingList = React.memo(function BuildingList({
                         onClick={() => pick(name)}
                         aria-current={name === selected ? "true" : undefined}
                         className={cn(
-                          "flex min-h-11 w-full flex-wrap items-center gap-x-3 rounded-md px-2 py-1.5 text-left text-sm outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50 sm:min-h-8 pointer-coarse:min-h-11",
+                          "flex min-h-11 w-full flex-wrap items-center gap-x-3 rounded-md px-2 py-1.5 text-left text-sm outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring sm:min-h-8 pointer-coarse:min-h-11",
                           name === selected && "bg-accent font-medium",
                         )}
                       >

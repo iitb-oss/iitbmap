@@ -79,13 +79,20 @@ const SHOW_ALL = SHOW_OPTIONS.map((o) => o.id);
 const shownGroupsOf = (shown: string[]) => BUILDING_GROUPS.filter((g) => shown.includes(g.id));
 const PITCH_3D = 55;
 const START_VIEW = { center: [72.9115, 19.1288] as [number, number], zoom: 15.5, pitch: 50 };
+// what a phone's start screen frames: hostels to the academic area and hillside
+const CAMPUS_CORE: [[number, number], [number, number]] = [[72.9065, 19.1295], [72.92, 19.139]];
+// runs north of the plan sheet; a phone's panel covers the top of the map
+const PHONE_MAX_BOUNDS: [[number, number], [number, number]] = [[72.898, 19.12], [72.924, 19.157]];
 const sheetApplied = applySheet(IITB_BUILDINGS, IITB_FOOD);
 
 const askName = () => window.prompt("Building name")?.trim() || null;
 
+// named on the destination pin's caption; its map label is left off
+let captionedBuilding: string | undefined;
+
 function applyShown(map: maplibregl.Map, shown: string[]) {
   const groups = shownGroupsOf(shown);
-  filterBuildings(map, groups.length === BUILDING_GROUPS.length ? null : groups.flatMap((g) => g.names));
+  filterBuildings(map, groups.length === BUILDING_GROUPS.length ? null : groups.flatMap((g) => g.names), captionedBuilding);
   setFoodLabelsVisible(map, shown.includes("food"));
   setFoodHighlight(map, isFoodOnly(shown));
 }
@@ -310,9 +317,12 @@ function LabeledInput({
 function DigipinHint({ label, place }: { label: string; place: [number, number] | null | undefined }) {
   if (!place) return null;
   return (
-    <p className="-mt-1 px-1 text-xs text-muted-foreground">
-      {label} · DIGIPIN <span className="font-mono select-all">{encodeDigipin(place)}</span>
-    </p>
+    <details className="-mt-1 px-1 text-xs text-muted-foreground">
+      <summary className="cursor-pointer">
+        {label} · DIGIPIN <span className="font-mono select-all">{encodeDigipin(place)}</span>
+      </summary>
+      <p className="pb-1">India Post's code for this exact spot. Paste it into From or To, here or in any DIGIPIN app.</p>
+    </details>
   );
 }
 
@@ -335,7 +345,7 @@ function FoldedLine({ title, subtitle, label, className, onClick }: { title: str
   return (
     <button
       type="button"
-      className={cn("flex min-h-11 items-center gap-2 rounded-md border px-3 py-1.5 text-left outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50", className)}
+      className={cn("flex min-h-11 items-center gap-2 rounded-md border px-3 py-1.5 text-left outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring", className)}
       aria-expanded={false}
       onClick={onClick}
     >
@@ -375,6 +385,9 @@ export default function App() {
 
   React.useEffect(() => {
     document.documentElement.classList.toggle("dark", dark);
+    // browser bar colour
+    const background = getComputedStyle(document.documentElement).getPropertyValue("--background").trim();
+    document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]').forEach((meta) => (meta.content = background));
     const c = PALETTE[dark ? "dark" : "light"];
     for (const [name, value] of [["--marker-line", c.route], ["--marker-pin", c.pin], ["--marker-fill", c.markerFill]]) {
       document.documentElement.style.setProperty(name, value);
@@ -415,7 +428,8 @@ export default function App() {
   const selectedRoute = routeState.routes[routeState.selectedIndex];
   const [routing, setRouting] = React.useState<Awaited<typeof routingModule> | null>(null);
   React.useEffect(() => {
-    routingModule.then(setRouting);
+    // a failed chunk (offline, map not saved) otherwise leaves Directions waiting
+    routingModule.then(setRouting, () => setError("Directions didn't load. Check your connection and reload."));
   }, []);
   const steps = React.useMemo(
     () => (selectedRoute && routing ? routing.routeSteps(selectedRoute, toValue.trim()) : []),
@@ -670,6 +684,7 @@ export default function App() {
       }
 
       const sharedCentroid = sharedPlace ? findPlaceCentroid(sharedPlace) : undefined;
+      const phone = !EMBED && !window.matchMedia(WIDE_SCREEN).matches;
       const map = new MapLibre.Map({
         container: mapContainerRef.current,
         style,
@@ -678,12 +693,20 @@ export default function App() {
         pitch: buildings3d ? (sharedCentroid ? PITCH_3D : START_VIEW.pitch) : 0,
         minZoom: MIN_ZOOM,
         maxZoom: MAX_ZOOM,
-        maxBounds: CAMPUS_MAX_BOUNDS,
+        maxBounds: phone ? PHONE_MAX_BOUNDS : CAMPUS_MAX_BOUNDS,
         // in a host page, plain scroll and one-finger drag scroll the page
         cooperativeGestures: EMBED,
       });
       mapRef.current = map;
       removeMap = () => map.remove();
+      // a phone on its side: the panel covers the left of the map
+      const sideways = !phone && !EMBED && window.matchMedia("(max-height: 500px)").matches;
+      if ((phone || sideways) && !sharedCentroid) {
+        const panel = panelRef.current?.getBoundingClientRect();
+        const top = phone ? (panel?.bottom ?? 0) + 12 : 12;
+        const left = sideways ? (panel?.right ?? 0) + 12 : 12;
+        map.fitBounds(CAMPUS_CORE, { padding: { top, right: 12, bottom: 12, left }, animate: false });
+      }
       // load-time marks
       performance.mark("map-created");
       map.once("idle", () => performance.mark("map-idle"));
@@ -907,7 +930,13 @@ export default function App() {
   // computeRoute owns the camera in directions mode
   React.useEffect(() => {
     const map = mapRef.current;
-    if (directions || !map || !toPlace) return;
+    if (directions || !map) return;
+    if (!toPlace) {
+      // a pin left behind would mark the previous place
+      toMarkerRef.current?.remove();
+      toMarkerRef.current = null;
+      return;
+    }
     toMarkerRef.current = setMarker(map, toMarkerRef.current, toPlace, "end", toValue.trim(), caption);
     map.flyTo({ center: toPlace, zoom: Math.max(map.getZoom(), 17) });
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -958,7 +987,7 @@ export default function App() {
         setRooms(index);
         const hit = START_ROOM && findRoomHit(index, START_ROOM, toName);
         if (hit) setRoom(hit);
-      });
+      }, () => {}); // offline: the next query retries
     }
   }, [wantsRooms, toName, rooms]);
   const roomSuggestions = React.useMemo<ExtraSuggestion[]>(
@@ -991,6 +1020,9 @@ export default function App() {
   }, [toValue, toName, shownRoom, foodDetails, buildingStoreys]);
   React.useEffect(() => {
     if (toMarkerRef.current) setCaption(toMarkerRef.current, caption);
+    captionedBuilding = caption && caption[0] === toName ? toName : undefined;
+    const map = mapRef.current;
+    if (map && styleReadyRef.current) applyShown(map, shown);
   }, [caption]);
   // Bridges into MapLibre's persistent `style.load` listener, which is registered once
   // and would otherwise only ever see the state from the render it was created in.
@@ -1102,7 +1134,7 @@ export default function App() {
         role="region"
         aria-label="Search and directions"
         data-mode={mode}
-        className="absolute z-10 w-[min(320px,calc(100vw-24px))] gap-0 overflow-y-auto rounded-lg p-3 shadow-[var(--float-shadow)]"
+        className="absolute z-10 w-[min(320px,calc(100vw-24px))] max-sm:w-[calc(100vw-24px)] gap-0 overflow-y-auto rounded-lg p-3 shadow-[var(--float-shadow)]"
         style={{
           top: "max(12px, env(safe-area-inset-top))",
           left: "max(12px, env(safe-area-inset-left))",
@@ -1110,13 +1142,15 @@ export default function App() {
         }}
       >
         <CardContent className="flex flex-col gap-3 p-0">
-          {mode !== "place-folded" && (
-            <div className="flex items-center gap-2">
+          {/* the folded panel has no header row */}
+          {isFolded(mode) && <h1 className="sr-only">IIT Bombay Campus Map</h1>}
+          {!isFolded(mode) && (
+            <div className="flex flex-wrap items-center gap-2">
               {/* blue on transparent; the white backing keeps it legible in dark mode */}
               <img src={`${import.meta.env.BASE_URL}iitb-logo.svg`} alt="IIT Bombay logo" className="size-9 shrink-0 rounded-md bg-white p-0.5" />
               <h1 className="flex-1 text-sm font-semibold leading-tight">IIT&nbsp;Bombay Campus&nbsp;Map</h1>
               <Button variant="ghost" size="sm" asChild>
-                <a href={`${import.meta.env.BASE_URL}reach/${toName ? `?to=${encodeURIComponent(toName)}` : ""}`}>
+                <a href={`${import.meta.env.BASE_URL}reach/${toName ? `?for=${encodeURIComponent(toName)}` : ""}`}>
                   <TrainFront className="size-4" />
                   Getting here
                 </a>
@@ -1125,7 +1159,7 @@ export default function App() {
           )}
           {/* a one-time suggestion on the start screen, out of the way while navigating */}
           {mode === "search" && canInstall && !installDismissed && (
-            <div className="flex items-center gap-2 rounded-md bg-secondary py-1 pr-1 pl-3 text-sm">
+            <div className="flex items-center gap-2 rounded-md bg-secondary py-1 pr-1 pl-3 text-sm [@media(max-height:700px)]:hidden">
               <Download className="size-4 shrink-0" aria-hidden />
               <p className="min-w-0 flex-1">Install the map as an app{!installPrompt && `: ${INSTALL_HINT}`}</p>
               {installPrompt && (
@@ -1165,14 +1199,14 @@ export default function App() {
             />
           )}
           {!compact && directions && (
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <BuildingCombobox
                 id="fromInput"
                 value={fromValue}
                 onValueChange={setFromValue}
                 buildingNames={PLACE_NAMES}
                 placeholder="From (building, DIGIPIN, my location)"
-                className="flex-1"
+                className="min-w-[10ch] flex-1"
               />
               {/* To accepts only places */}
               <Button
@@ -1201,7 +1235,7 @@ export default function App() {
           )}
           {!compact && (
             <>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <BuildingCombobox
                   id="toInput"
                   value={toValue}
@@ -1210,7 +1244,7 @@ export default function App() {
                   buildingNames={PLACE_NAMES}
                   extra={roomSuggestions}
                   placeholder={directions ? "To (building, room or DIGIPIN)" : "Search buildings or rooms"}
-                  className="flex-1"
+                  className="min-w-[10ch] flex-1"
                 />
                 {toName && (
                   <Button
@@ -1237,9 +1271,9 @@ export default function App() {
               </div>
 
               {!toValue.trim() && quickPlaces.length > 0 && (
-                <ul aria-label="Saved and recent places" className="flex flex-wrap gap-1.5">
+                <ul aria-label="Saved and recent places" className="flex flex-wrap gap-1.5 compact:snap-x compact:flex-nowrap compact:overflow-x-auto compact:pr-8 compact:[scrollbar-width:none] compact:[mask-image:linear-gradient(to_right,black_calc(100%-2rem),transparent)]">
                   {quickPlaces.map((name) => (
-                    <li key={name} className="max-w-full">
+                    <li key={name} className="max-w-full compact:max-w-[70%] compact:shrink-0 compact:snap-start">
                       <Button variant="outline" size="sm" className="max-w-full" onClick={() => setToValue(name)}>
                         {places.saved.includes(name) ? <Star className="size-3.5 fill-current" aria-label="Saved" /> : <Clock className="size-3.5" aria-label="Recent" />}
                         <span className="truncate">{name}</span>
@@ -1249,7 +1283,7 @@ export default function App() {
                 </ul>
               )}
               {!toValue.trim() && (
-                <p className="-mt-1 px-1 text-xs text-muted-foreground">
+                <p className="-mt-1 px-1 text-xs text-muted-foreground [@media(max-height:700px)]:hidden">
                   <span className="pointer-coarse:hidden">Right-click</span>
                   <span className="hidden pointer-coarse:inline">Press and hold</span> the map to drop a pin there.
                 </p>
@@ -1266,7 +1300,7 @@ export default function App() {
                         href={BOOKING_URL}
                         target="_blank"
                         rel="noopener"
-                        className="rounded-sm font-normal underline underline-offset-4 outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                        className="rounded-sm font-normal underline underline-offset-4 outline-none focus-visible:ring-2 focus-visible:ring-ring"
                       >
                         Book this room
                       </a>
@@ -1301,18 +1335,19 @@ export default function App() {
               <div className="flex flex-wrap gap-2">
                 {/* in directions mode the route follows From, To and Walk/Drive by itself */}
                 {!directions && (
-                  <Button className="basis-full" onClick={openDirections} disabled={!toPlace}>
+                  <Button className={cn("basis-full", !toPlace && "compact:hidden")} onClick={openDirections} disabled={!toPlace}>
                     <Navigation className="size-4" />
                     Directions
                   </Button>
                 )}
-                <Button variant="outline" className="flex-1 px-3" onClick={shareLink} disabled={!toPlace}>
+                <Button variant="outline" className={cn("flex-1 px-3", !toPlace && "compact:hidden")} onClick={shareLink} disabled={!toPlace}>
                   <Share2 className="size-4" />
                   {linkCopied ? "Link copied" : "Share"}
                 </Button>
-                <Button variant="outline" size="icon" asChild>
+                <Button variant="outline" className="flex-1 px-3" asChild>
                   <a href={qrPageLink} title={qrLabel} aria-label={qrLabel}>
                     <QrCode className="size-4" />
+                    QR
                   </a>
                 </Button>
                 <Button variant={foodOnly ? "default" : "outline"} className="flex-1 px-3" aria-pressed={foodOnly} title="Show only food places" onClick={toggleFood}>
@@ -1386,7 +1421,7 @@ export default function App() {
           )}
 
           {mode === "route" && (
-            <a href={issueLink()} target="_blank" rel="noopener" className="self-start rounded-sm px-1 text-sm text-muted-foreground underline underline-offset-4 outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 pointer-coarse:py-3">
+            <a href={issueLink()} target="_blank" rel="noopener" className="self-start rounded-sm px-1 text-sm text-muted-foreground underline underline-offset-4 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:py-3">
               Route wrong? Report it
             </a>
           )}

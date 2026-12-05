@@ -62,7 +62,6 @@ export function findRooms(index: RoomIndex, query: string, limit = 8): RoomHit[]
   const q = key(query);
   if (!/\d/.test(q) || q.length > 12) return [];
   const hits = [...(index.get(q) ?? [])];
-  // ponytail: linear scan of the room keys per keystroke, fine for the campus's rooms
   for (const [k, more] of index) {
     if (hits.length >= limit) break;
     if (k !== q && k.startsWith(q)) hits.push(...more);

@@ -6,7 +6,6 @@ import { decodeDigipin } from "./digipin";
 export const MY_LOCATION_LABEL = "My current location";
 export const SITE_TITLE = "IIT Bombay Campus Map";
 
-// ponytail: food places as ~4 m squares, so they share, route and preview like buildings
 const FOOD_SQUARES: Feature<Polygon>[] = IITB_FOOD.features.map((f) => {
   const [x, y] = f.geometry.coordinates, d = 2e-5;
   const ring = [[x - d, y - d], [x + d, y - d], [x + d, y + d], [x - d, y + d], [x - d, y - d]];

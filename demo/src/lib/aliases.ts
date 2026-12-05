@@ -36,7 +36,7 @@ export const BUILDING_ALIASES: Record<string, string[]> = {
   "Satpura (123-146)": ["B 21"],
   "Shivalik (187-240)": ["C 23"],
   "Estate Office (Central Area)": ["B-1"],
-  "Computer Science & Engineering Center (New)": ["CC", "New CC", "Computer Centre", "Computer Center"],
+  "Computing Complex (CC)": ["CC", "New CC", "Computer Centre", "Computer Center", "New CSE", "CFDVS", "Centre for Formal Design and Verification of Software"],
   "OLD CSE": ["CSE", "Computer Science and Engineering"],
   "Padmavati Devi Temple": ["Devi Temple", "Padmavati Temple", "Devi Mandir"],
   Gowshala: ["Cow Shed", "Goshala"],
@@ -60,6 +60,9 @@ export interface Office {
 }
 export const OFFICES: Office[] = [
   { building: "KReSIT", names: ["KCDH", "Koita Centre for Digital Health"], floor: "B", at: [72.91592, 19.13026] }, // south end
+  { building: "OLD CSE", names: ["C-TARA", "CTARA", "Centre for Technology Alternatives for Rural Areas"], floor: "2" },
+  { building: "OLD CSE", names: ["ADCPS", "Ashank Desai Centre for Policy Studies"], floor: "2" },
+  { building: "Computing Complex (CC)", names: ["ASC", "Application Software Centre"], floor: "4" },
   { building: "Old CESE Building", names: ["GESH", "Research Hub for Green Energy and Sustainability"], floor: "2" },
   { building: "COPT - Aerospace (New) Department", names: ["BETIC", "IITB-ICICI BETIC Hub"], floor: "6" },
   { building: "Rahul Bajaj Technology Innovation Centre", names: ["SINE", "Society for Innovation and Entrepreneurship"], floor: "5" },

@@ -19,6 +19,20 @@ const allowedTypos = (word: string) => (word.length <= 3 ? 0 : word.length <= 6 
 /** Typed word vs name word, compared as a prefix so partial typing matches. */
 function wordCost(typed: string, word: string): number {
   if (word.startsWith(typed)) return 0;
+  // short words allow no typos
+  if (!allowedTypos(typed)) return 1;
+  // each extra letter is a typo; bounds the cost of pasted text
+  if (typed.length > word.length + 2) return typed.length - word.length;
+  const key = `${typed} ${word}`;
+  let cost = costCache.get(key);
+  if (cost === undefined) costCache.set(key, (cost = prefixDistance(typed, word)));
+  return cost;
+}
+
+// names repeat words, and each keystroke retypes most of the last query
+const costCache = new Map<string, number>();
+
+function prefixDistance(typed: string, word: string): number {
   // Compare against same-length (+/-1) prefixes so "victo" still matches "viktor".
   return Math.min(
     ...[typed.length - 1, typed.length, typed.length + 1].map((n) => editDistance(typed, word.slice(0, Math.max(n, 1)))),
@@ -93,6 +107,7 @@ export interface NameMatch {
 export function searchMatches(query: string, names: string[], aliases: Record<string, string[]> = NO_ALIASES): NameMatch[] {
   const q = normalize(query);
   if (!q) return [];
+  if (costCache.size > 20000) costCache.clear();
   let cached = entryCache.get(names);
   if (cached?.aliases !== aliases) {
     cached = { aliases, entries: names.map((n) => toEntry(n, aliases[n] ?? [])) };

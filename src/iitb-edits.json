@@ -803,6 +803,154 @@
      ]
     ]
    }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "name": "Physics Parking Lot 1 (PPL1)",
+    "building": "yes",
+    "area": true,
+    "parking": true
+   },
+   "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+     [
+      [
+       72.916825,
+       19.129657
+      ],
+      [
+       72.916192,
+       19.129971
+      ],
+      [
+       72.916031,
+       19.129964
+      ],
+      [
+       72.916045,
+       19.129581
+      ],
+      [
+       72.916828,
+       19.12961
+      ],
+      [
+       72.916825,
+       19.129657
+      ]
+     ]
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "name": "Physics Parking Lot 2 (PPL2)",
+    "building": "yes",
+    "area": true,
+    "parking": true
+   },
+   "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+     [
+      [
+       72.91657,
+       19.12991
+      ],
+      [
+       72.91687,
+       19.12991
+      ],
+      [
+       72.91687,
+       19.13009
+      ],
+      [
+       72.91657,
+       19.13009
+      ],
+      [
+       72.91657,
+       19.12991
+      ]
+     ]
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "name": "Chemistry Parking Lot (CPL)",
+    "building": "yes",
+    "area": true,
+    "parking": true
+   },
+   "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+     [
+      [
+       72.91785,
+       19.12986
+      ],
+      [
+       72.91815,
+       19.12986
+      ],
+      [
+       72.91815,
+       19.13004
+      ],
+      [
+       72.91785,
+       19.13004
+      ],
+      [
+       72.91785,
+       19.12986
+      ]
+     ]
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "name": "Hospital Parking Lot",
+    "building": "yes",
+    "area": true,
+    "parking": true
+   },
+   "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+     [
+      [
+       72.9146,
+       19.1306
+      ],
+      [
+       72.91482,
+       19.1306
+      ],
+      [
+       72.91482,
+       19.13096
+      ],
+      [
+       72.9146,
+       19.13096
+      ],
+      [
+       72.9146,
+       19.1306
+      ]
+     ]
+    ]
+   }
   }
  ],
  "food": {
@@ -845,6 +993,10 @@
   "Gulmohar Cafe": [
    72.9151557,
    19.1300663
+  ],
+  "Cafe 97": [
+   72.911251,
+   19.133741
   ]
  }
 }

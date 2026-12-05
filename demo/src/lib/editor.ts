@@ -106,7 +106,6 @@ export function installEditor(map: maplibregl.Map, hooks: EditorHooks): void {
     if (map.queryRenderedFeatures(e.point, { layers: [...LABEL_LAYERS, ...FOOD_LAYERS].filter((id) => map.getLayer(id)) }).length) return;
     const hit = map.queryRenderedFeatures(e.point, { layers: ["campus-building"] })[0];
     if (!hit || isNamed(at)) return;
-    // ponytail: a building split across tiles returns only the clicked piece; draw those instead
     const rings = hit.geometry.type === "Polygon" ? hit.geometry.coordinates : hit.geometry.type === "MultiPolygon" ? hit.geometry.coordinates[0] : null;
     if (!rings) return;
     hooks.nameBuilding({ type: "Polygon", coordinates: [rings[0].map(round)] }, hit.properties?.building ?? "yes");

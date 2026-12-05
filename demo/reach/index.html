@@ -27,6 +27,13 @@
   <meta name="theme-color" content="#fbfcf8" media="(prefers-color-scheme: light)" />
   <meta name="theme-color" content="#141a16" media="(prefers-color-scheme: dark)" />
   <script>
+    // reach/?to=<place> is a map link: the walk from the Main Gate
+    (function () {
+      var to = new URLSearchParams(location.search).get("to");
+      if (to) location.replace("../?" + new URLSearchParams({ from: "Main Gate (Gate 2)", to: to, profile: "walk" }));
+    })();
+  </script>
+  <script>
     // same theme rule as the app, before first paint
     (function () {
       var pref = null;
@@ -75,6 +82,7 @@
       </div>
       <a id="map-link" href="../" class="inline-flex min-h-11 items-center rounded-md border px-3 text-sm font-medium hover:bg-accent">Campus map</a>
     </header>
+    <main class="flex flex-col gap-8">
 
     <section aria-labelledby="main-gate" class="rounded-lg bg-secondary p-4">
       <h2 id="main-gate" class="font-semibold">Head for the Main Gate</h2>
@@ -364,12 +372,13 @@
         Something wrong or out of date? <a class="underline underline-offset-2" href="https://github.com/saketkc/iitbmap/issues/new?title=How%20to%20reach%20page" rel="noopener">Report it</a>.
       </p>
     </section>
+    </main>
   </div>
   <p id="share-status" role="status" class="fixed bottom-4 left-1/2 -translate-x-1/2 rounded-md bg-primary px-3 py-2 text-sm text-primary-foreground empty:hidden"></p>
   <script>
-    // ?to=<place> turns the last step into a walking route from the Main Gate
+    // ?for=<place> turns the last step into a walking route from the Main Gate
     (function () {
-      var to = new URLSearchParams(location.search).get("to");
+      var to = new URLSearchParams(location.search).get("for");
       var walk = document.getElementById("walk");
       if (to) {
         walk.href = "../?" + new URLSearchParams({ from: walk.dataset.from, to: to, profile: "walk" });
