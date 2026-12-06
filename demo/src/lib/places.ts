@@ -1,5 +1,6 @@
 import type { Feature, Polygon } from "geojson";
 import { IITB_BUILDINGS, IITB_FOOD, FOOD_NAMES, buildingCentroid, inCampusBbox, type Route, type RoutingProfile } from "../../../src/index";
+import { haversineMeters } from "../../../src/geo";
 import { buildingSlug, slugFromPathname } from "./building-url";
 import { decodeDigipin } from "./digipin";
 
@@ -64,6 +65,9 @@ export function unresolvedMessage(value: string): string {
 export function formatRouteInfo(route: Route, profile: RoutingProfile, sep = ", "): string {
   const m = route.distanceMeters;
   const distance = m < 1000 ? `${Math.round(m / 10) * 10} m` : `${(m / 1000).toFixed(1)} km`;
-  const minutes = Math.max(1, Math.round((m / 1000 / (profile === "walk" ? 5 : 20)) * 60));
+  // a driver walks the ends that follow no road
+  const c = route.coordinates;
+  const onFoot = profile === "walk" ? m : Math.min(m, haversineMeters(c[0], c[1]) + haversineMeters(c[c.length - 2], c[c.length - 1]));
+  const minutes = Math.max(1, Math.round((onFoot / 5000 + (m - onFoot) / 20000) * 60));
   return `${distance}${sep}~${minutes} min ${profile === "walk" ? "walking" : "driving"}`;
 }

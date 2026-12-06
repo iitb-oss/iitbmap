@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { findPlaceCentroid, formatRouteInfo, PLACE_NAMES, unresolvedMessage } from "../demo/src/lib/places";
 import { IITB_FOOD } from "../src/food";
+import type { Route } from "../src/index";
 
 describe("food places", () => {
   it("resolve to their own point and are listed", () => {
@@ -13,11 +14,16 @@ describe("food places", () => {
 });
 
 describe("formatRouteInfo", () => {
-  const route = (distanceMeters: number) => ({ coordinates: [], distanceMeters, streets: [], junctions: [] });
+  const route = (distanceMeters: number, door: [number, number] = [72.91, 19.13]): Route => ({ coordinates: [[72.91, 19.13], [72.91, 19.13], door], distanceMeters, streets: [], junctions: [] });
   it("gives metres under a kilometre and at least a minute", () => {
     expect(formatRouteInfo(route(248), "walk")).toBe("250 m, ~3 min walking");
     expect(formatRouteInfo(route(40), "drive")).toBe("40 m, ~1 min driving");
     expect(formatRouteInfo(route(1432), "walk")).toBe("1.4 km, ~17 min walking");
+  });
+  it("times a driver's walk from the road at walking pace", () => {
+    // ~111 m from the road to the door
+    expect(formatRouteInfo(route(1000), "drive")).toBe("1.0 km, ~3 min driving");
+    expect(formatRouteInfo(route(1000, [72.91, 19.131]), "drive")).toBe("1.0 km, ~4 min driving");
   });
 });
 

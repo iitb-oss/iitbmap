@@ -169,7 +169,9 @@ const pinSvg = ([x, y]: Pt, k: number, color: string) =>
 export function sceneSvg(basemap: Basemap, scene: Scene): string {
   const { box, k } = sceneView(scene);
   const { baselines, cardH, cardW } = cardLayout(scene);
-  const routePath = scene.route && ringsToPath([scene.route], false);
+  // the ends follow no mapped path, so they are dashed as in the app
+  const routePath = scene.route && ringsToPath([scene.route.slice(1, -1)], false);
+  const legPath = scene.route && ringsToPath([scene.route.slice(0, 2), scene.route.slice(-2)], false);
   const px = (n: number) => (n / k).toFixed(2); // output px -> world units
   const top = H - 32 - cardH;
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">
@@ -183,7 +185,8 @@ export function sceneSvg(basemap: Basemap, scene: Scene): string {
   <path d="${basemap.waterways}" fill="none" stroke="${COLORS.water}" stroke-width="${px(3)}"/>
   ${scene.highlight ? `<path d="${ringsToPath([scene.highlight], true)}" fill="${COLORS.pin}" stroke="#fff" stroke-width="${px(3)}" stroke-linejoin="round"/>` : ""}
   ${routePath ? `<path d="${routePath}" fill="none" stroke="#fff" stroke-width="${px(14)}" stroke-linecap="round" stroke-linejoin="round"/>
-  <path d="${routePath}" fill="none" stroke="${COLORS.route}" stroke-width="${px(8)}" stroke-linecap="round" stroke-linejoin="round"/>` : ""}
+  <path d="${routePath}" fill="none" stroke="${COLORS.route}" stroke-width="${px(8)}" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="${legPath}" fill="none" stroke="${COLORS.route}" stroke-width="${px(6)}" stroke-linecap="round" stroke-dasharray="${px(2)} ${px(14)}"/>` : ""}
   ${scene.start ? `<circle cx="${scene.start[0].toFixed(1)}" cy="${scene.start[1].toFixed(1)}" r="${px(13)}" fill="${COLORS.route}" stroke="#fff" stroke-width="${px(4)}"/>` : ""}
   ${scene.pin ? pinSvg(scene.pin, k, COLORS.pin) : ""}
 </g>
