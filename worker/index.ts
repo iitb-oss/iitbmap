@@ -9,7 +9,7 @@ import { findPlace, formatRouteInfo, resolvePlace, SITE_TITLE } from "../demo/sr
 import { readSharedRoute, routeLink, writeSharedRoute, type SharedRoute } from "../demo/src/lib/route-url";
 import { esc, loadBasemap, routeScene, sceneSvg, sceneView } from "../demo/og/render";
 import { shareMetaTags, type ShareMeta } from "../demo/og/meta";
-import { findRoomHit, roomDetail, roomIndex, roomTitle, type RoomData, type RoomHit, type RoomIndex } from "../demo/src/lib/rooms";
+import { findRoomHit, officeHit, roomDetail, roomIndex, roomTitle, type RoomData, type RoomHit, type RoomIndex } from "../demo/src/lib/rooms";
 
 interface Env {
   APP_URL: string;
@@ -21,11 +21,17 @@ const CRAWLER = /bot|crawl|spider|preview|facebookexternalhit|whatsapp|slack|dis
 let wasmReady: Promise<void> | undefined;
 const FONTS = [new Uint8Array(inter400), new Uint8Array(inter700)];
 
+/** Where the app ends a route to an office that has its own spot in the building. */
+function officeSpot(shared: SharedRoute): [number, number] | undefined {
+  const office = shared.room ? officeHit(shared.room) : null;
+  return office?.building === findPlace(shared.to)?.properties?.name ? office?.at : undefined;
+}
+
 function resolveRoute(shared: SharedRoute): Route | undefined {
   const from = resolvePlace(shared.from);
-  const to = resolvePlace(shared.to);
+  const to = officeSpot(shared) ?? resolvePlace(shared.to);
   if (!from || !to) return undefined; // e.g. "My current location": no fixed start to draw
-  const routes = findRoutes(from, to, shared.profile, shared.routeIndex + 1);
+  const routes = findRoutes(from, to, shared.profile); // the app's list, which the link's index counts into
   return routes[Math.min(shared.routeIndex, routes.length - 1)];
 }
 
@@ -37,8 +43,8 @@ async function sharedRoom(room: string | null | undefined, building: string): Pr
   return findRoomHit(await rooms, room, building);
 }
 
-// one image per route, whatever the room
-const routeImageUrl = (url: URL, shared: SharedRoute) => writeSharedRoute(new URL("/og.png", url), { ...shared, room: undefined });
+// one image per route, whatever the room; an office with its own spot ends the route elsewhere
+const routeImageUrl = (url: URL, shared: SharedRoute) => writeSharedRoute(new URL("/og.png", url), { ...shared, room: officeSpot(shared) ? shared.room : undefined });
 
 /** "Room LA 001 (LA · Ground floor · 120 seats)" */
 const roomText = (hit: RoomHit) => `${roomTitle(hit)} (${roomDetail(hit)})`;
@@ -85,7 +91,7 @@ async function sharePage(env: Env, url: URL, shared: SharedRoute): Promise<Respo
   const route = resolveRoute(shared);
   const target = routeLink(env.APP_URL, shared).href;
   const dest = findPlace(shared.to);
-  const hit = await sharedRoom(shared.room, shared.to);
+  const hit = await sharedRoom(shared.room, dest?.properties?.name ?? shared.to); // the link may spell the place in another case
   const to = hit ? `${roomTitle(hit)}, ${shared.to}` : shared.to;
   const toText = hit ? roomText(hit) : shared.to;
   const { title, description, image } = route

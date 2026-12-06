@@ -1,6 +1,6 @@
 import * as React from "react";
 import type maplibregl from "maplibre-gl";
-import { ArrowUpDown, Car, ChevronDown, Clock, CloudDownload, Download, Flag, Footprints, MapPin, Navigation, QrCode, Settings, Share2, Star, TrainFront, Utensils, X } from "lucide-react";
+import { ArrowUp, ArrowUpDown, Car, ChevronDown, CornerUpLeft, CornerUpRight, Clock, CloudDownload, Download, Flag, Footprints, MapPin, Navigation, QrCode, Settings, Share2, Star, TrainFront, Undo2, Utensils, X } from "lucide-react";
 
 import {
   getCampusStyle,
@@ -45,6 +45,7 @@ import { MY_LOCATION_LABEL, PLACE_NAMES, findPlace, findPlaceCentroid, placeFrom
 import { isFolded, panelMode } from "@/lib/panel-mode";
 import { cn } from "@/lib/utils";
 import { haversineMeters } from "../../src/geo";
+import { OFF_ROUTE_M, nextTurn, routeProgress, turnLine, viaLabels } from "@/lib/guidance";
 import { PALETTE } from "../../src/style";
 
 // the routing graph is its own chunk, fetched after first paint
@@ -70,6 +71,8 @@ import { BuildingCombobox, type ExtraSuggestion } from "@/components/building-co
 const ROUTE_SOURCE_ID = "demo-route";
 const ROUTE_LAYER_ID = "demo-route-line";
 const ROUTE_LEG_LAYER_ID = "demo-route-leg";
+const ROUTE_HIT_LAYER_ID = "demo-route-hit";
+const ROUTE_ARROW_LAYER_ID = "demo-route-arrow";
 const ROOM_FLOOR_ID = "demo-room-floor";
 
 // map filter chips: the building list's groups, plus food places
@@ -225,21 +228,26 @@ function routeColor(dark: boolean): maplibregl.ExpressionSpecification {
 // still rebuilds the whole style). Dark mode uses setCampusTheme() instead, which
 // doesn't call setStyle(), so it doesn't need this.
 
+/** Direction marks on the route line, which is pale in the dark theme. */
+const arrowColor = (dark: boolean) => (dark ? "#1c1917" : "#fff");
+
 function drawRouteLayer(map: maplibregl.Map, routes: Route[], selectedIndex: number) {
   const features = routes
-    .map((route, i) => ({ route, selected: i === selectedIndex }))
+    .map((route, index) => ({ route, index, selected: index === selectedIndex }))
     .sort((a, b) => Number(a.selected) - Number(b.selected))
-    // endpoint-to-road legs follow no mapped path
-    .flatMap(({ route: { coordinates: c }, selected }): GeoJSON.Feature<GeoJSON.LineString>[] =>
+    // endpoint-to-road legs follow no mapped path; the other routes' legs would stack their dashes on these
+    .flatMap(({ route: { coordinates: c }, index, selected }): GeoJSON.Feature<GeoJSON.LineString>[] =>
       [
-        { leg: true, coordinates: c.slice(0, 2) },
-        { leg: true, coordinates: c.slice(-2) },
+        { leg: true, coordinates: selected ? c.slice(0, 2) : [] },
+        { leg: true, coordinates: selected ? c.slice(-2) : [] },
         { leg: false, coordinates: c.slice(1, -1) },
-      ].map(({ leg, coordinates }) => ({
-        type: "Feature",
-        properties: { selected, leg },
-        geometry: { type: "LineString", coordinates },
-      })),
+      ]
+        .filter(({ coordinates }) => coordinates.length > 1) // both ends on one road point leave a single vertex
+        .map(({ leg, coordinates }) => ({
+          type: "Feature",
+          properties: { selected, leg, index },
+          geometry: { type: "LineString", coordinates },
+        })),
     );
   const data: GeoJSON.FeatureCollection<GeoJSON.LineString> = { type: "FeatureCollection", features };
 
@@ -267,6 +275,31 @@ function drawRouteLayer(map: maplibregl.Map, routes: Route[], selectedIndex: num
       source: ROUTE_SOURCE_ID,
       filter: ["get", "leg"],
       paint: { ...paint, "line-dasharray": [0.5, 1.5] },
+    });
+    // a finger-wide target over each route, so a tap on a grey one picks it
+    map.addLayer({
+      id: ROUTE_HIT_LAYER_ID,
+      type: "line",
+      source: ROUTE_SOURCE_ID,
+      filter: ["!", ["get", "leg"]],
+      paint: { "line-width": 24, "line-opacity": 0 },
+    });
+    map.addLayer({
+      id: ROUTE_ARROW_LAYER_ID,
+      type: "symbol",
+      source: ROUTE_SOURCE_ID,
+      filter: ["all", ["get", "selected"], ["!", ["get", "leg"]]],
+      layout: {
+        "symbol-placement": "line",
+        "symbol-spacing": 90,
+        "text-field": ">",
+        "text-font": ["Inter Regular"],
+        "text-size": 13,
+        "text-keep-upright": false,
+        "text-allow-overlap": true,
+        "text-ignore-placement": true,
+      },
+      paint: { "text-color": arrowColor(document.documentElement.classList.contains("dark")) },
     });
   }
 }
@@ -335,6 +368,14 @@ const NEW_ISSUE_URL = "https://github.com/saketkc/iitbmap/issues/new";
 
 // a building's centroid can sit this far inside it
 const ARRIVE_M = 30;
+/** Where directions start for someone outside the campus. */
+const GATE = "Main Gate (Gate 2)";
+
+/** The arrow for a step's text, so the banner reads at a glance. */
+function TurnIcon({ text }: { text: string }) {
+  const Icon = text.startsWith("Arrive") ? MapPin : text.includes("U-turn") ? Undo2 : / left/.test(text) ? CornerUpLeft : / right/.test(text) ? CornerUpRight : ArrowUp;
+  return <Icon className="size-5 shrink-0" aria-hidden />;
+}
 // beyond this the fix can't place you on the right path
 const ROUGH_FIX_M = 50;
 // the glyphs the labels use: Latin and general punctuation
@@ -369,7 +410,7 @@ export default function App() {
   const toMarkerRef = React.useRef<maplibregl.Marker | null>(null);
   const geolocateRef = React.useRef<maplibregl.GeolocateControl | null>(null);
   const [mapReady, setMapReady] = React.useState(false);
-  const lastRoutedFixRef = React.useRef<{ at: [number, number]; to: string; profile: RoutingProfile } | null>(null);
+  const lastRoutedFixRef = React.useRef<{ at: [number, number]; to: string; profile: RoutingProfile; room?: string } | null>(null);
   // autofill "from" once per destination, so clearing it sticks
   const autoFromForRef = React.useRef<string | null>(null);
 
@@ -395,6 +436,7 @@ export default function App() {
     const map = mapRef.current;
     if (map && styleReadyRef.current) setCampusTheme(map, dark);
     for (const id of [ROUTE_LAYER_ID, ROUTE_LEG_LAYER_ID]) if (map?.getLayer(id)) map.setPaintProperty(id, "line-color", routeColor(dark));
+    if (map?.getLayer(ROUTE_ARROW_LAYER_ID)) map.setPaintProperty(ROUTE_ARROW_LAYER_ID, "text-color", arrowColor(dark));
   }, [dark]);
   const [shown, setShown] = React.useState(SHOW_ALL);
   const listGroups = React.useMemo(() => shownGroupsOf(shown), [shown]); // stable, so BuildingList's memo holds
@@ -431,10 +473,6 @@ export default function App() {
     // a failed chunk (offline, map not saved) otherwise leaves Directions waiting
     routingModule.then(setRouting, () => setError("Directions didn't load. Check your connection and reload."));
   }, []);
-  const steps = React.useMemo(
-    () => (selectedRoute && routing ? routing.routeSteps(selectedRoute, toValue.trim()) : []),
-    [selectedRoute, routing, toValue],
-  );
   const [error, setError] = React.useState("");
   const [linkCopied, setLinkCopied] = React.useState(false);
   const [manualLink, setManualLink] = React.useState("");
@@ -510,6 +548,14 @@ export default function App() {
   const hasRoute = routeState.routes.length > 0;
   const mode = panelMode({ directions, collapsed, hasPlace: !!toPlace, hasRoute, awaitingFix: fromIsMe && !myLocation });
   const compact = isFolded(mode);
+  // what the last step and the arrival line call the place
+  const destination = shownRoom ? `${roomTitle(shownRoom)}, ${toValue.trim()}` : toValue.trim();
+  const steps = React.useMemo(
+    () => (selectedRoute && routing ? routing.routeSteps(selectedRoute, destination) : []),
+    [selectedRoute, routing, destination],
+  );
+  const hasChoice = routeState.routes.length > 1;
+  const otherProfile = profile === "walk" ? { profile: "drive" as const, label: "Switch to driving", Icon: Car } : { profile: "walk" as const, label: "Switch to walking", Icon: Footprints };
   const pickedPlace = toPlace ? toValue.trim() : "";
   // a picked place folds to one line
   React.useEffect(() => {
@@ -590,6 +636,7 @@ export default function App() {
       return;
     }
 
+    if (fromIsMe && !inCampusBbox(fromPlace[1], fromPlace[0])) return; // the panel says so
     if (!routing) return; // the effects re-run once it loads
     const found = routing.findRoutes(fromPlace, to, profile, 3);
     if (found.length === 0) {
@@ -603,7 +650,11 @@ export default function App() {
     if (pushUrl) pushRouteUrl(nextIndex);
     foldUnlessTyping();
 
-    fromMarkerRef.current = setMarker(map, fromMarkerRef.current, fromPlace, "start", fromIsMe ? "your location" : fromValue.trim());
+    // the GPS dot marks a live start, and moves
+    if (fromIsMe) {
+      fromMarkerRef.current?.remove();
+      fromMarkerRef.current = null;
+    } else fromMarkerRef.current = setMarker(map, fromMarkerRef.current, fromPlace, "start", fromValue.trim());
     toMarkerRef.current = setMarker(map, toMarkerRef.current, to, "end", toValue.trim(), caption);
 
     // after the panel folds, so the fit uses the space it frees
@@ -646,8 +697,13 @@ export default function App() {
 
   // a recompute after a style reload keeps the selected route
   const recomputeRoute = () => computeRoute(routeState.selectedIndex, { pushUrl: false, fit: true });
+  const pickRoute = (i: number) => {
+    setRouteState((s) => ({ ...s, selectedIndex: i }));
+    pushRouteUrl(i);
+  };
 
   const clearRoute = () => {
+    lastRoutedFixRef.current = null; // or the next fix near the last one counts as already searched
     setRouteState({ routes: [], selectedIndex: 0 });
     fromMarkerRef.current?.remove();
     toMarkerRef.current?.remove();
@@ -717,12 +773,22 @@ export default function App() {
           const f = e.features?.[0];
           if (!f || f.geometry.type !== "Point" || latestRef.current.editing || REVIEW_ENABLED) return; // edit mode drags it; review mode opens its form
           const props = f.properties as FoodProps;
-          setToValue(props.name); // the Share button then copies its link
+          // a shown route keeps its destination, as with buildings; the tap may be for a route line under the dot
+          if (!latestRef.current.routeState.routes.length) setToValue(props.name); // the Share button then copies its link
           openFoodPopup(map, props, f.geometry.coordinates as [number, number]);
         });
         map.on("mouseenter", id, () => (map.getCanvas().style.cursor = "pointer"));
         map.on("mouseleave", id, () => (map.getCanvas().style.cursor = ""));
       }
+      map.on("click", ROUTE_HIT_LAYER_ID, (e) => {
+        // where routes overlap, each tap moves to the next of them
+        const hits = [...new Set((e.features ?? []).map((f) => f.properties?.index as number))].sort();
+        const { routeState, editing } = latestRef.current;
+        const index = hits.find((i) => i > routeState.selectedIndex) ?? hits[0];
+        if (index !== undefined && index !== routeState.selectedIndex && !editing && !REVIEW_ENABLED) latestRef.current.pickRoute(index);
+      });
+      map.on("mouseenter", ROUTE_HIT_LAYER_ID, () => (map.getCanvas().style.cursor = "pointer"));
+      map.on("mouseleave", ROUTE_HIT_LAYER_ID, () => (map.getCanvas().style.cursor = ""));
       // a tap on a building picks it; a shown route keeps its destination
       map.on("click", (e) => {
         if (latestRef.current.editing || REVIEW_ENABLED || EMBED || latestRef.current.routeState.routes.length) return;
@@ -754,10 +820,15 @@ export default function App() {
         trackUserLocation: true,
       });
       map.addControl(geolocate, "bottom-right");
-      geolocate.on("geolocate", (pos: GeolocationPosition) => {
-        setMyLocation([pos.coords.longitude, pos.coords.latitude]);
-        setAccuracy(pos.coords.accuracy);
-      });
+      const onFix = (pos: GeolocationPosition) => {
+        // a fix that barely moved keeps the old state, so the app doesn't render per fix
+        const at: [number, number] = [pos.coords.longitude, pos.coords.latitude];
+        setMyLocation((old) => (old && haversineMeters(old, at) < 2 ? old : at));
+        // shown only when rough, so a good fix's wobble changes nothing
+        setAccuracy(pos.coords.accuracy > ROUGH_FIX_M ? Math.round(pos.coords.accuracy / 10) * 10 : 0);
+      };
+      geolocate.on("geolocate", onFix);
+      geolocate.on("outofmaxbounds", onFix); // a fix off the map: the panel offers the Main Gate as the start
       // MapLibre labels these markers without a role; it makes them once, on the first fix
       geolocate.once("geolocate", () => {
         const dot = map.getContainer().querySelector(".maplibregl-user-location-dot");
@@ -791,6 +862,7 @@ export default function App() {
         navigator.geolocation?.getCurrentPosition(
           (pos) => {
             if (inCampusBbox(pos.coords.latitude, pos.coords.longitude)) geolocate.trigger();
+            else onFix(pos); // the panel then says the user is outside
           },
           () => {}, // denied/unavailable: the control's button still lets the user retry
           { enableHighAccuracy: true },
@@ -910,20 +982,28 @@ export default function App() {
 
   // live directions from the GPS fix; only the first route fits the camera, so later fixes don't fight panning
   React.useEffect(() => {
-    if (!directions || !myLocation || !inCampusBbox(myLocation[1], myLocation[0]) || !toPlace) return;
+    if (!directions || !myLocation || !toPlace) return;
+    if (!inCampusBbox(myLocation[1], myLocation[0])) {
+      if (fromIsMe && hasRoute) clearRoute(); // the panel offers the Main Gate as the start
+      return;
+    }
     if (!fromValue.trim() && autoFromForRef.current !== toValue) {
       autoFromForRef.current = toValue;
       setFromValue(MY_LOCATION_LABEL);
       return;
     }
-    if (!fromIsMe || !styleReadyRef.current) return;
-    // skip GPS jitter; k-shortest-paths is too slow to rerun per fix
+    if (!fromIsMe || !styleReadyRef.current || !routing) return; // a fix noted before the search can run would count as searched
     const last = lastRoutedFixRef.current;
-    if (routeState.routes.length > 0 && last?.to === toValue && last.profile === profile && haversineMeters(last.at, myLocation) < 10) return;
-    lastRoutedFixRef.current = { at: myLocation, to: toValue, profile };
-    computeRoute(routeState.selectedIndex, { pushUrl: false, fit: routeState.routes.length === 0 });
+    const same = last?.to === toValue && last.profile === profile && last.room === shownRoom?.room;
+    // on the shown route the banner follows the fix along it; a search starts once the fix leaves it
+    if (same && selectedRoute && routeProgress(selectedRoute, myLocation).off < OFF_ROUTE_M) return;
+    if (same && !selectedRoute && haversineMeters(last.at, myLocation) < 10) return; // no route from here; wait for a move
+    lastRoutedFixRef.current = { at: myLocation, to: toValue, profile, room: shownRoom?.room };
+    // leaving the chosen route is a new choice, so the shortest shows
+    // only a link's own route index survives: a new place or profile starts from its shortest too
+    computeRoute(last ? 0 : routeState.selectedIndex, { pushUrl: false, fit: !hasRoute || !same });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [directions, myLocation, fromValue, toValue, profile, routing]);
+  }, [directions, myLocation, fromValue, toValue, profile, routing, shownRoom?.room]);
 
   // a shown route always matches From, To and the profile; the GPS effect owns "my location"
   React.useEffect(() => {
@@ -933,6 +1013,7 @@ export default function App() {
       return;
     }
     if (fromIsMe) return;
+    lastRoutedFixRef.current = null; // back on my location, the route from this place is stale
     // typing "Hostel 1" on the way to "Hostel 12" would route and push history per exact match
     const timer = setTimeout(() => {
       // back/forward: the URL already names this route and index
@@ -1044,7 +1125,7 @@ export default function App() {
   }, [caption]);
   // Bridges into MapLibre's persistent `style.load` listener, which is registered once
   // and would otherwise only ever see the state from the render it was created in.
-  const latest = { fromValue, toValue, routeState, shown, buildings3d, recomputeRoute, dark, editing, drawing, pinLabel, addBuilding, moveFood, roomFloor };
+  const latest = { fromValue, toValue, routeState, shown, buildings3d, recomputeRoute, pickRoute, dark, editing, drawing, pinLabel, addBuilding, moveFood, roomFloor };
   const latestRef = React.useRef(latest);
   latestRef.current = latest;
   React.useEffect(() => {
@@ -1061,11 +1142,16 @@ export default function App() {
   const isSaved = !!toName && places.saved.includes(toName);
   const quickPlaces = [...new Set([...places.saved, ...places.recent])].filter((n) => findPlace(n)).slice(0, 6);
 
-  // live guidance: the GPS effect re-routes from each fix, so steps[1] is the next turn
-  const guiding = directions && fromIsMe && myLocation && selectedRoute ? myLocation : null;
-  const arrived = !!guiding && !!toPlace && haversineMeters(guiding, toPlace) < ARRIVE_M;
-  const toNextTurn = guiding && steps.length > 1 ? haversineMeters(guiding, steps[1].at) : null;
-  const arrivedText = `You've arrived at ${toValue.trim()}`;
+  // live guidance: the fix's place along the shown route picks the next turn
+  const guiding = directions && fromIsMe && myLocation && selectedRoute ? routeProgress(selectedRoute, myLocation) : null;
+  const turn = guiding ? nextTurn(steps, guiding.along) : null;
+  // arrival is the end of the road; the back of a large building is near its centre too
+  const lastLeg = selectedRoute ? haversineMeters(selectedRoute.coordinates.at(-2)!, selectedRoute.coordinates.at(-1)!) : 0;
+  const arrived = !!guiding && selectedRoute.distanceMeters - lastLeg - guiding.along < ARRIVE_M;
+  // "You've arrived at Hostel 13, 60 m off the road": the walk from the road still shows
+  const arrivedText = steps.length ? steps[steps.length - 1].text.replace(/^Arrive/, "You've arrived") : "";
+  const offCampus = directions && fromIsMe && !!myLocation && !inCampusBbox(myLocation[1], myLocation[0]);
+  const vias = React.useMemo(() => viaLabels(routeState.routes), [routeState.routes]);
   React.useEffect(() => {
     if (arrived) navigator.vibrate?.([100, 50, 100]);
   }, [arrived]);
@@ -1124,7 +1210,8 @@ export default function App() {
   function useMyLocation() {
     setError("");
     setFromValue(MY_LOCATION_LABEL);
-    if (!myLocation) geolocateRef.current?.trigger();
+    // an off-campus fix came without tracking; ask again in case the user has since come in
+    if (!myLocation || !inCampusBbox(myLocation[1], myLocation[0])) geolocateRef.current?.trigger();
   }
 
   const mapEl = <main id="map" ref={mapContainerRef} aria-label="Campus map" />;
@@ -1190,15 +1277,19 @@ export default function App() {
               </Button>
             </div>
           )}
-          {guiding && (arrived || toNextTurn !== null) && (
+          {guiding && (arrived || turn) && (
             <p className="rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground">
-              {arrived ? arrivedText : `${steps[1].text} in ${Math.round(toNextTurn! / 10) * 10} m`}
+              <span className="flex items-center gap-2">
+                <TurnIcon text={arrived ? "Arrive" : turn!.step.text} />
+                {arrived ? arrivedText : turnLine(turn!)}
+              </span>
+              {!arrived && turn!.then && <span className="block text-xs font-normal">Then {turn!.then.text[0].toLowerCase() + turn!.then.text.slice(1)}</span>}
               {accuracy > ROUGH_FIX_M && <span className="block text-xs font-normal">GPS is rough here (±{Math.round(accuracy)} m)</span>}
             </p>
           )}
           {/* announces turns; distance updates stay silent */}
           <p role="status" className="sr-only">
-            {guiding ? (arrived ? arrivedText : steps[1]?.text) : ""}
+            {guiding ? (arrived ? arrivedText : turn?.step.text) : ""}
           </p>
           {mode === "place-folded" && (
             <div className="flex items-center gap-2">
@@ -1209,12 +1300,18 @@ export default function App() {
             </div>
           )}
           {mode === "route-folded" && selectedRoute && (
-            <FoldedLine
-              title={`${fromIsMe ? "Your location" : fromValue.trim()} → ${toValue.trim()}`}
-              subtitle={formatRouteInfo(selectedRoute, profile)}
-              label="Edit route"
-              onClick={() => setCollapsed(false)}
-            />
+            <div className="flex items-center gap-2">
+              <FoldedLine
+                className="min-w-0 flex-1"
+                title={`${fromIsMe ? "Your location" : fromValue.trim()} → ${toValue.trim()}`}
+                subtitle={`${formatRouteInfo(selectedRoute, profile)}${hasChoice ? ` · route ${routeState.selectedIndex + 1} of ${routeState.routes.length}` : ""}`}
+                label="Edit route"
+                onClick={() => setCollapsed(false)}
+              />
+              <Button variant="outline" size="icon" title={otherProfile.label} aria-label={otherProfile.label} onClick={() => setProfile(otherProfile.profile)}>
+                <otherProfile.Icon className="size-4" />
+              </Button>
+            </div>
           )}
           {!compact && directions && (
             <div className="flex flex-wrap items-center gap-2">
@@ -1385,6 +1482,14 @@ export default function App() {
               <Input id="shareLink" readOnly value={manualLink} autoFocus onFocus={(e) => e.currentTarget.select()} />
             </div>
           )}
+          {offCampus && (
+            <div role="status" className="flex flex-col items-start gap-2 px-1 text-sm">
+              <p>You're outside IIT Bombay. Directions cover the campus, from a gate inwards.</p>
+              <Button variant="outline" size="sm" className="pointer-coarse:min-h-11" onClick={() => setFromValue(GATE)}>
+                Start from {GATE}
+              </Button>
+            </div>
+          )}
           {mode === "locating" && !error && (
             <p role="status" className="px-1 text-sm text-muted-foreground">
               {geoDenied ? "Location access is off. Allow it for this site, or type where you are in From." : "Finding your location…"}
@@ -1409,8 +1514,9 @@ export default function App() {
               }}
             >
               {routeState.routes.map((route, i) => (
-                <ToggleGroupItem key={i} value={String(i)}>
-                  {formatRouteInfo(route, profile)}
+                <ToggleGroupItem key={i} value={String(i)} className="h-auto min-h-9 flex-col items-start gap-0 py-1 text-left pointer-coarse:min-h-11">
+                  <span>{formatRouteInfo(route, profile)}</span>
+                  {vias[i] && <span className="text-xs font-normal opacity-80">{vias[i]}</span>}
                 </ToggleGroupItem>
               ))}
             </ToggleGroup>
@@ -1425,11 +1531,17 @@ export default function App() {
                     <button
                       type="button"
                       className="flex w-full justify-between gap-2 rounded px-1 py-1 text-left hover:bg-accent pointer-coarse:min-h-11"
-                      onClick={() => mapRef.current?.flyTo({ center: step.at, zoom: Math.max(mapRef.current.getZoom(), 17) })}
+                      onClick={(e) => {
+                        // on a phone the open list covers the map: close it, then aim below the panel
+                        const wide = window.matchMedia(WIDE_SCREEN).matches;
+                        if (!wide) e.currentTarget.closest("details")?.removeAttribute("open");
+                        const below = wide ? 0 : (panelRef.current?.getBoundingClientRect().bottom ?? 0);
+                        mapRef.current?.flyTo({ center: step.at, zoom: Math.max(mapRef.current.getZoom(), 17), offset: [0, below / 2] });
+                      }}
                     >
                       <span>{step.text}</span>
                       {step.distanceMeters >= 1 && (
-                        <span className="shrink-0 text-muted-foreground">{Math.round(step.distanceMeters)} m</span>
+                        <span className="shrink-0 text-muted-foreground">{step.distanceMeters < 1000 ? `${Math.round(step.distanceMeters)} m` : `${(step.distanceMeters / 1000).toFixed(1)} km`}</span>
                       )}
                     </button>
                   </li>
