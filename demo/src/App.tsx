@@ -723,6 +723,12 @@ export default function App() {
         map.on("mouseenter", id, () => (map.getCanvas().style.cursor = "pointer"));
         map.on("mouseleave", id, () => (map.getCanvas().style.cursor = ""));
       }
+      // a tap on a building picks it; a shown route keeps its destination
+      map.on("click", (e) => {
+        if (latestRef.current.editing || REVIEW_ENABLED || EMBED || latestRef.current.routeState.routes.length) return;
+        const name = map.queryRenderedFeatures(e.point).find((f) => findPlace(f.properties?.name ?? ""))?.properties?.name;
+        if (name) setToValue(name);
+      });
       if (REVIEW_ENABLED) installReview(map, MapLibre.Popup);
       if (EDIT_ENABLED) {
         installEditor(map, {
@@ -889,6 +895,18 @@ export default function App() {
     return () => window.removeEventListener("popstate", onPopState);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // the address bar follows the picked place; route links are pushed by pushRouteUrl
+  const placeHref = directions ? null : findPlaceCentroid(toValue) ? placeLink(appBase, toValue.trim(), shownRoom?.room).href : placeOrRouteUrl().href;
+  const shownHref = React.useRef(placeHref); // the first render keeps the link the page opened with
+  React.useEffect(() => {
+    if (placeHref === shownHref.current) return;
+    shownHref.current = placeHref;
+    if (!placeHref) return;
+    const url = new URL(placeHref);
+    for (const flag of ["embed", "edit", "review"]) if (START_URL.searchParams.has(flag)) url.searchParams.set(flag, "");
+    window.history.replaceState(null, "", url);
+  }, [placeHref]);
 
   // live directions from the GPS fix; only the first route fits the camera, so later fixes don't fight panning
   React.useEffect(() => {
