@@ -17,6 +17,7 @@ import {
   FOOD_LABEL_LAYER_ID,
   type FoodProps,
   setBuildings3d,
+  setTerrainShown,
   registerCampusImages,
   refreshCampusSources,
   IITB_BUILDINGS,
@@ -441,6 +442,7 @@ export default function App() {
   const [shown, setShown] = React.useState(SHOW_ALL);
   const listGroups = React.useMemo(() => shownGroupsOf(shown), [shown]); // stable, so BuildingList's memo holds
   const [buildings3d, setBuildings3dOn] = React.useState(true);
+  const [terrain, setTerrain] = React.useState(false);
   const [tileUrlDraft, setTileUrlDraft] = React.useState(() =>
     import.meta.env.DEV && import.meta.env.VITE_LOCAL_TILES ? `${window.location.origin}/tiles/{z}/{x}/{y}.pbf` : "",
   );
@@ -877,6 +879,7 @@ export default function App() {
         const current = latestRef.current;
         applyShown(map, current.shown);
         setBuildings3d(map, current.buildings3d);
+        setTerrainShown(map, current.terrain);
         setCampusTheme(map, current.dark); // the theme may have changed while the style loaded
         if (current.drawing) drawDraft(map, current.drawing);
         if (current.fromValue.trim() && current.toValue.trim() && current.routeState.routes.length === 0) {
@@ -1125,7 +1128,7 @@ export default function App() {
   }, [caption]);
   // Bridges into MapLibre's persistent `style.load` listener, which is registered once
   // and would otherwise only ever see the state from the render it was created in.
-  const latest = { fromValue, toValue, routeState, shown, buildings3d, recomputeRoute, pickRoute, dark, editing, drawing, pinLabel, addBuilding, moveFood, roomFloor };
+  const latest = { fromValue, toValue, routeState, shown, buildings3d, terrain, recomputeRoute, pickRoute, dark, editing, drawing, pinLabel, addBuilding, moveFood, roomFloor };
   const latestRef = React.useRef(latest);
   latestRef.current = latest;
   React.useEffect(() => {
@@ -1639,6 +1642,25 @@ export default function App() {
                 />
                 <Label htmlFor="buildings3d" className="flex-1 pointer-coarse:min-h-11">
                   3D buildings
+                </Label>
+              </div>
+              <div className="flex items-center gap-2">
+                <Checkbox
+                  id="terrain"
+                  checked={terrain}
+                  aria-describedby="terrain-note"
+                  onCheckedChange={(v) => {
+                    const next = v === true;
+                    setTerrain(next);
+                    const map = mapRef.current;
+                    if (map && styleReadyRef.current) setTerrainShown(map, next);
+                  }}
+                />
+                <Label htmlFor="terrain" className="flex-1 flex-col items-start gap-0 pointer-coarse:min-h-11 pointer-coarse:justify-center">
+                  Terrain
+                  <span id="terrain-note" className="text-xs font-normal text-muted-foreground">
+                    Hills north of the hostels in 3D; heights above sea level
+                  </span>
                 </Label>
               </div>
               {OFFLINE_OK && (

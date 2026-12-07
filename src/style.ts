@@ -18,6 +18,7 @@ import {
 import { DEFAULT_GLYPHS_URL, DEFAULT_TILE_URL } from "./config";
 import { FOOD_SOURCE_ID, foodLayers, IITB_FOOD } from "./food";
 import boundary from "./iitb-boundary.json";
+import hills from "./iitb-hills.json";
 import { landmarkParts, LANDMARKS_SOURCE_ID } from "./landmarks";
 import pipeline from "./iitb-pipeline.json";
 import roads from "./iitb-roads.json";
@@ -32,6 +33,11 @@ export const PIPELINE_SOURCE_ID = "pipeline";
 export const PIPELINE_LAYER_ID = "pipeline";
 /** The Tansa water mains along the north edge (OSM man_made=pipeline, scripts/fetch-pipeline.py). */
 export const IITB_PIPELINE = pipeline as FeatureCollection;
+export const HILLS_SOURCE_ID = "hills";
+export const HILLS_LAYER_ID = "hills";
+export const PEAK_LAYER_ID = "hill-peak";
+/** Hills north of the hostels (scripts/fetch-hills.py): slabs with base/height in metres above flat ground, peak points with ele above sea level. */
+export const IITB_HILLS = hills as FeatureCollection;
 export const ROADS_SOURCE_ID = "roads";
 export const ROAD_WIDTH_LAYER_ID = "road-width";
 /** OSM roads with their master plan width (width_m) and length (length_m); scripts/masterplan.py. */
@@ -46,13 +52,16 @@ export const ROAD_WIDTH_MIN_ZOOM = 16;
 
 export const ATTRIBUTION =
   '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
+/** Credit for IITB_HILLS. */
+export const HILLS_ATTRIBUTION =
+  "hills: Copernicus WorldDEM-30 © DLR e.V. and © Airbus Defence and Space GmbH, provided under COPERNICUS by the EU and ESA";
 
 /** Campus layer colors; also used by link previews. */
 export const PALETTE = {
   light: {
     green: "#c7dcb4", parking: "#c9c4d6", water: "#a9cfe0", line: "#ffffff", path: "#a39e90",
     building: "#b9b3a6", academic: "#c98a5e", hostel: "#7d8fbf", residence: "#c9c2b2", boundary: "#1d5fd6",
-    pipeline: "#3b9be8", routeAlt: "#55616b",
+    pipeline: "#3b9be8", routeAlt: "#55616b", hillLow: "#a9c794", hillHigh: "#e6ecd0", hillLabel: "#3a4632",
     // the route in the UI's ink, which no map feature uses; the destination pin in the temple-flag saffron
     route: "#1d2620", pin: "#b85a08", markerFill: "#fbfcf8",
     // landmark roofs, paler than their walls as on the 2014 illustrated campus map
@@ -62,7 +71,7 @@ export const PALETTE = {
   dark: {
     green: "#263a29", parking: "#3b3748", water: "#1d3b4c", line: "#3a443c", path: "#5c655c",
     building: "#45433d", academic: "#b07450", hostel: "#5e6fa0", residence: "#4a4a42", boundary: "#f2c94c",
-    pipeline: "#4fa8f0", routeAlt: "#9aa7b2",
+    pipeline: "#4fa8f0", routeAlt: "#9aa7b2", hillLow: "#2c4430", hillHigh: "#5d7a55", hillLabel: "#dfe6d3",
     route: "#e3e9e0", pin: "#f0952e", markerFill: "#1b221d",
     buildingRoof: "#5a5850", academicRoof: "#c48e6c", hostelRoof: "#7686b4", residenceRoof: "#5e5e55", saffron: "#d97a14",
     court: "#2f4a33", courtHard: "#4d3b36", pool: "#24506a", poolRim: "#5a645c", lane: "#9aa59b",
@@ -220,6 +229,37 @@ export function pipelineLayer(dark = false): LineLayerSpecification {
   };
 }
 
+const HILL_TOP_M = Math.max(...IITB_HILLS.features.map((f) => f.properties?.height ?? 0));
+
+/** The hills in 3D with summit heights; hidden until setTerrainShown. */
+export function hillLayers(dark = false): [FillExtrusionLayerSpecification, SymbolLayerSpecification] {
+  const c = dark ? PALETTE.dark : PALETTE.light;
+  return [
+    {
+      id: HILLS_LAYER_ID, type: "fill-extrusion", source: HILLS_SOURCE_ID,
+      filter: ["!", ["has", "peak"]],
+      layout: { visibility: "none" },
+      paint: {
+        "fill-extrusion-color": ["interpolate", ["linear"], ["get", "height"], 0, c.hillLow, HILL_TOP_M, c.hillHigh],
+        "fill-extrusion-base": ["get", "base"],
+        "fill-extrusion-height": ["get", "height"],
+      },
+    },
+    {
+      id: PEAK_LAYER_ID, type: "symbol", source: HILLS_SOURCE_ID,
+      filter: ["has", "peak"],
+      layout: {
+        visibility: "none",
+        "text-field": ["concat", "~", ["to-string", ["get", "ele"]], " m"],
+        "text-font": ["Inter Regular"],
+        "text-size": 13,
+        "text-allow-overlap": true,
+      },
+      paint: { "text-color": c.hillLabel, "text-halo-color": dark ? MAP_BG_DARK : MAP_BG, "text-halo-width": 1.6, "text-halo-blur": 0.5 },
+    },
+  ];
+}
+
 /** "12 m wide" along roads the master plan gives a width. */
 export function roadWidthLayer(dark = false): SymbolLayerSpecification {
   const c = dark ? PALETTE.dark : PALETTE.light;
@@ -364,9 +404,18 @@ export function registerCampusImages(map: MaplibreMap): void {
 
 const LAYERS_3D = [BUILDINGS_3D_LAYER_ID, BUILDINGS_3D_ROOF_LAYER_ID, LANDMARK_WALLS_LAYER_ID, LANDMARK_SOLIDS_LAYER_ID];
 
+function setVisible(map: MaplibreMap, ids: string[], on: boolean): void {
+  for (const id of ids) if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", on ? "visible" : "none");
+}
+
 /** Visibility only; the caller tilts the camera, so a style reload leaves it alone. */
 export function setBuildings3d(map: MaplibreMap, on: boolean): void {
-  for (const id of LAYERS_3D) if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", on ? "visible" : "none");
+  setVisible(map, LAYERS_3D, on);
+}
+
+/** Shows or hides the hills and their summit heights. */
+export function setTerrainShown(map: MaplibreMap, on: boolean): void {
+  setVisible(map, [HILLS_LAYER_ID, PEAK_LAYER_ID], on);
 }
 
 /** Label and extrude only these building names; null shows all. */
@@ -409,9 +458,14 @@ export interface CampusStyleOptions {
 
 /** Every layer of the full style, bottom to top; setCampusTheme re-paints this list. */
 function themedLayers(dark: boolean): LayerSpecification[] {
+  const base = campusLayers(dark);
+  // hills under streets, footprints and water, which stay visible on a slope
+  const overGreen = base.findIndex((l) => l.id === "campus-parking") + 1;
   return [
     { id: "bg", type: "background", paint: { "background-color": dark ? MAP_BG_DARK : MAP_BG } },
-    ...campusLayers(dark),
+    ...base.slice(0, overGreen),
+    ...hillLayers(dark),
+    ...base.slice(overGreen),
     addedParkingLayer(dark),
     ...sportsLayers(dark),
     pipelineLayer(dark),
@@ -448,6 +502,7 @@ export function getCampusStyle(opts: CampusStyleOptions = {}): StyleSpecificatio
       [BUILDINGS_SOURCE_ID]: { type: "geojson", data: IITB_BUILDINGS },
       [BOUNDARY_SOURCE_ID]: { type: "geojson", data: IITB_BOUNDARY },
       [PIPELINE_SOURCE_ID]: { type: "geojson", data: IITB_PIPELINE },
+      [HILLS_SOURCE_ID]: { type: "geojson", data: IITB_HILLS, attribution: HILLS_ATTRIBUTION },
       [ROADS_SOURCE_ID]: { type: "geojson", data: IITB_ROADS },
       [SPORTS_SOURCE_ID]: { type: "geojson", data: IITB_SPORTS },
       [PINS_SOURCE_ID]: { type: "geojson", data: pinnedLabels() },
