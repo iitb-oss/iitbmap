@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { BUILDING_LABEL_FILTER, BUILDING_LABEL_LAYER_ID, IITB_BUILDINGS } from "../src/buildings";
 import { STOREY_M } from "../src/geo";
 import { LANDMARK_LOOKS, landmarkParts } from "../src/landmarks";
-import { addedBuildingsLayer, addedParkingLayer, BUILDINGS_3D_LAYER_ID, buildings3dLayer, buildings3dRoofLayer, PALETTE, campusLayers, filterBuildings, getCampusStyle, mergeCampusLayers } from "../src/style";
+import { addedBuildingsLayer, addedParkingLayer, BUILDINGS_3D_LAYER_ID, buildings3dLayer, buildings3dRoofLayer, PALETTE, campusLayers, filterBuildings, HILLS_LAYER_ID, IITB_HILLS, PEAK_LAYER_ID, getCampusStyle, mergeCampusLayers } from "../src/style";
 
 describe("campusLayers", () => {
   it("defines one layer per campus source-layer, bottom to top", () => {
@@ -91,6 +91,21 @@ describe("getCampusStyle", () => {
     expect(style.sources.buildings).toBeDefined();
     expect(style.layers.map((l) => l.id)).toContain("campus-building");
     expect(style.layers.map((l) => l.id)).toContain("building-label");
+  });
+
+  it("keeps the terrain (3D hills and their summit heights) hidden until switched on", () => {
+    const { layers } = getCampusStyle({ tileUrl: "https://example.com/{z}/{x}/{y}.pbf", glyphsUrl: "https://example.com/{fontstack}/{range}.pbf" });
+    for (const id of [HILLS_LAYER_ID, PEAK_LAYER_ID]) expect(layers.find((l) => l.id === id)?.layout?.visibility).toBe("none");
+    const ids = layers.map((l) => l.id);
+    expect(ids.indexOf(HILLS_LAYER_ID)).toBe(ids.indexOf("campus-parking") + 1);
+  });
+
+  it("stacks each hill's slabs without gaps and marks its two summits", () => {
+    const slabs = IITB_HILLS.features.filter((f) => !f.properties?.peak).map((f) => f.properties as { base: number; height: number });
+    expect(slabs.length).toBeGreaterThan(0);
+    const tops = new Set(slabs.map((p) => p.height));
+    expect(slabs.every((p) => p.base === 0 || tops.has(p.base))).toBe(true);
+    expect(IITB_HILLS.features.filter((f) => f.properties?.peak).map((f) => f.properties?.ele)).toEqual([150, 120]);
   });
 });
 
