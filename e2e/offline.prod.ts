@@ -18,11 +18,7 @@ test("after one visit, the app, directions and the QR page work offline", async 
   await expect.poll(() => cached(page, /shell/), { timeout: 60_000 }).toBeGreaterThan(10);
   // done, however slow the network: CI's runners took over 90 s
   await page.getByRole("button", { name: "Settings" }).click();
-  await page.waitForTimeout(60_000);
-  console.log("BG:", await page.locator('[role=status][data-phase]').getAttribute("data-phase"), "tiles", await cached(page, /tiles/));
-  await page.getByRole("button", { name: "Save map for offline use" }).click();
-  await expect(page.locator('[data-phase="saved"],[data-phase="failed"]')).toBeAttached({ timeout: 120_000 });
-  console.log("EXPLICIT:", await page.locator('[role=status][data-phase]').textContent(), "tiles", await cached(page, /tiles/));
+  await expect(page.locator('[data-phase="saved"]')).toBeAttached({ timeout: 240_000 });
   expect(await cached(page, /tiles/)).toBeGreaterThan(100);
 
   await context.setOffline(true);
