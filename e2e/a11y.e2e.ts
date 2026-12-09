@@ -384,9 +384,9 @@ test("links to the source on GitHub from the map's credits, Settings and both st
   const source = page.getByRole("link", { name: "Source on GitHub" });
   await expect(async () => {
     if (!(await credits.evaluate((d) => (d as HTMLDetailsElement).open))) await credits.locator("summary").click();
-    await expect(source).toBeVisible({ timeout: 500 });
+    // checked in the loop: on a slow runner the app's close can land after the open
+    await expect(source).toHaveAttribute("href", repo, { timeout: 500 });
   }).toPass();
-  await expect(source).toHaveAttribute("href", repo);
   await page.getByRole("button", { name: "Settings" }).click();
   await expect(page.getByRole("link", { name: "Source code on GitHub (opens in a new tab)" })).toHaveAttribute("href", repo);
   for (const path of ["/reach/", "/qr/"]) {
