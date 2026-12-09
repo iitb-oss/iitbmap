@@ -42,3 +42,13 @@ export function haversineMeters(a: [number, number], b: [number, number]): numbe
     Math.cos((lat1 * Math.PI) / 180) * Math.cos((lat2 * Math.PI) / 180) * Math.sin(dLng / 2) ** 2;
   return 2 * R * Math.asin(Math.sqrt(s));
 }
+
+/** Compass bearing from a to b, degrees clockwise from north. */
+export function bearing(a: [number, number], b: [number, number]): number {
+  const [lng1, lat1, lng2, lat2] = [a[0], a[1], b[0], b[1]].map((d) => (d * Math.PI) / 180);
+  const y = Math.sin(lng2 - lng1) * Math.cos(lat2);
+  const x = Math.cos(lat1) * Math.sin(lat2) - Math.sin(lat1) * Math.cos(lat2) * Math.cos(lng2 - lng1);
+  return ((Math.atan2(y, x) * 180) / Math.PI + 360) % 360;
+}
+
+export const COMPASS = ["north", "northeast", "east", "southeast", "south", "southwest", "west", "northwest"];

@@ -1,3 +1,4 @@
+import { PALETTE } from "../../../src/style";
 import type maplibregl from "maplibre-gl";
 import type { Feature, Polygon, Position } from "geojson";
 import {
@@ -129,11 +130,11 @@ export function drawDraft(map: maplibregl.Map, vertices: [number, number][] | nu
   map.addLayer({
     id: "edit-draft-line", type: "line", source: DRAFT_SOURCE_ID,
     filter: ["==", ["geometry-type"], "LineString"],
-    paint: { "line-color": "#2563eb", "line-width": 2, "line-dasharray": [2, 1] },
+    paint: { "line-color": PALETTE.light.pin, "line-width": 2, "line-dasharray": [2, 1] },
   });
   map.addLayer({
     id: "edit-draft-vertex", type: "circle", source: DRAFT_SOURCE_ID,
     filter: ["==", ["geometry-type"], "Point"],
-    paint: { "circle-radius": 4, "circle-color": "#2563eb", "circle-stroke-color": "#fff", "circle-stroke-width": 1.5 },
+    paint: { "circle-radius": 4, "circle-color": PALETTE.light.pin, "circle-stroke-color": PALETTE.light.markerFill, "circle-stroke-width": 1.5 },
   });
 }

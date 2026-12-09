@@ -17,5 +17,5 @@
     "baseUrl": ".",
     "paths": { "@/*": ["./demo/src/*"] }
   },
-  "include": ["src", "test", "demo"]
+  "include": ["src", "test", "demo", "e2e", "playwright.config.ts"]
 }

@@ -64,7 +64,7 @@ const APP = subline("app", "App: ");
 
 /** Berry: clear of the red destination pin and the building fills. */
 export const FOOD_COLORS = {
-  light: { dot: "#b4407a", text: "#8a2c5c", halo: MAP_BG, ring: "#ffffff" },
+  light: { dot: "#b4407a", text: "#812956", halo: MAP_BG, ring: "#ffffff" },
   dark: { dot: "#e07aae", text: "#f0a8cb", halo: MAP_BG_DARK, ring: MAP_BG_DARK },
 } as const;
 

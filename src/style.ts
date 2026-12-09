@@ -59,9 +59,9 @@ export const HILLS_ATTRIBUTION =
 /** Campus layer colors; also used by link previews. */
 export const PALETTE = {
   light: {
-    green: "#c7dcb4", parking: "#c9c4d6", water: "#a9cfe0", line: "#ffffff", path: "#a39e90",
+    green: "#c7dcb4", parking: "#c9c4d6", water: "#a9cfe0", line: "#ffffff", path: "#77725f", pathLabel: "#4f4b3e",
     building: "#b9b3a6", academic: "#c98a5e", hostel: "#7d8fbf", residence: "#c9c2b2", boundary: "#1d5fd6",
-    pipeline: "#3b9be8", routeAlt: "#55616b", hillLow: "#a9c794", hillHigh: "#e6ecd0", hillLabel: "#3a4632",
+    pipeline: "#2278c4", routeAlt: "#55616b", hillLow: "#a9c794", hillHigh: "#e6ecd0", hillLabel: "#3a4632",
     // the route in the UI's ink, which no map feature uses; the destination pin in the temple-flag saffron
     route: "#1d2620", pin: "#b85a08", markerFill: "#fbfcf8",
     // landmark roofs, paler than their walls as on the 2014 illustrated campus map
@@ -69,7 +69,7 @@ export const PALETTE = {
     court: "#9fb393", courtHard: "#a88a80", pool: "#9cc8d6", poolRim: "#ebe8df", lane: "#fbfaf4",
   },
   dark: {
-    green: "#263a29", parking: "#3b3748", water: "#1d3b4c", line: "#3a443c", path: "#5c655c",
+    green: "#263a29", parking: "#3b3748", water: "#1d3b4c", line: "#3a443c", path: "#8a948a", pathLabel: "#aab3a8",
     building: "#45433d", academic: "#b07450", hostel: "#5e6fa0", residence: "#4a4a42", boundary: "#f2c94c",
     pipeline: "#4fa8f0", routeAlt: "#9aa7b2", hillLow: "#2c4430", hillHigh: "#5d7a55", hillLabel: "#dfe6d3",
     route: "#e3e9e0", pin: "#f0952e", markerFill: "#1b221d",
@@ -197,9 +197,11 @@ export function sportsLayers(dark = false): (FillLayerSpecification | LineLayerS
       filter: ["has", "name"],
       layout: { "text-field": ["get", "name"], "text-font": ["Inter Regular"], "text-size": 12, "text-max-width": 8 },
       paint: {
-        "text-color": c.lane,
-        "text-halo-color": surface,
-        "text-halo-width": 1.2,
+        // ink, not the lane white, which is under 3:1 on grass and pool
+        "text-color": c.route,
+        // the map's own ground, not the court's colour: 7:1 for the name (AAA), whatever it's painted on
+        "text-halo-color": dark ? MAP_BG_DARK : MAP_BG,
+        "text-halo-width": 1.4,
       },
     },
   ];
@@ -271,7 +273,7 @@ export function roadWidthLayer(dark = false): SymbolLayerSpecification {
       "text-font": ["Inter Regular"],
       "text-size": 12,
     },
-    paint: { "text-color": c.path, "text-halo-color": dark ? MAP_BG_DARK : MAP_BG, "text-halo-width": 1.4, "text-halo-blur": 0.2 },
+    paint: { "text-color": c.pathLabel, "text-halo-color": dark ? MAP_BG_DARK : MAP_BG, "text-halo-width": 1.4, "text-halo-blur": 0.2 },
   };
 }
 

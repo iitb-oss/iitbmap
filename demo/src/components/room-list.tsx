@@ -10,14 +10,14 @@ export function RoomList({ groups, selected, onPick }: { groups: FloorGroup[]; s
   const total = groups.reduce((n, g) => n + g.rooms.length, 0);
   return (
     <details className="text-sm" onToggle={(e) => setOpen(e.currentTarget.open)}>
-      <summary className="cursor-pointer text-muted-foreground pointer-coarse:py-3">Rooms ({total})</summary>
+      <summary className="cursor-pointer text-muted-foreground py-3">Rooms ({total})</summary>
       {open && (
         <div className="mt-1 flex max-h-72 flex-col gap-3 overflow-y-auto">
           {groups.map((g) => (
             <section key={g.heading} aria-label={g.heading}>
-              <h3 className="mb-1 text-xs font-semibold text-muted-foreground">
+              <h2 className="mb-1 text-xs font-semibold text-muted-foreground">
                 {g.heading} <span className="font-normal tabular-nums">· {g.rooms.length}</span>
-              </h3>
+              </h2>
               <div className="flex flex-wrap gap-1">
                 {g.rooms.map((room) => (
                   <Button
@@ -27,6 +27,8 @@ export function RoomList({ groups, selected, onPick }: { groups: FloorGroup[]; s
                     className="font-mono"
                     aria-pressed={room === selected}
                     title={roomDetail(room)}
+                    // the seats and use in the tooltip, for those who can't hover
+                    aria-label={roomDetail(room) ? `${room.room}, ${roomDetail(room)}` : undefined}
                     onClick={() => onPick(room)}
                   >
                     {room.room}

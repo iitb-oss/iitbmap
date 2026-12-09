@@ -13,8 +13,8 @@ export function tilesIn([[w, s], [e, n]]: [[number, number], [number, number]], 
   return tiles;
 }
 
-/** Fetches every URL into the tile cache, skipping cached ones; reports progress as done/total. */
-export async function saveOffline(urls: string[], onProgress: (done: number, total: number) => void): Promise<void> {
+/** Fetches uncached URLs into the tile cache; background mode runs two at a time at low priority. */
+export async function saveOffline(urls: string[], onProgress: (done: number, total: number) => void, { background = false } = {}): Promise<void> {
   const cache = await caches.open(TILE_CACHE);
   let done = 0;
   let failed = 0;
@@ -22,13 +22,28 @@ export async function saveOffline(urls: string[], onProgress: (done: number, tot
   const worker = async () => {
     for (let url = queue.pop(); url; url = queue.pop()) {
       if (!(await cache.match(url))) {
-        const res = await fetch(url).catch(() => null);
-        if (res?.ok) await cache.put(url, res);
+        const res = await fetch(url, background ? ({ priority: "low" } as RequestInit) : undefined).catch(() => null);
+        // a controlling service worker has already saved it
+        if (res?.ok && !navigator.serviceWorker?.controller) await cache.put(url, res);
         else if (res?.status !== 404) failed++; // tiles outside the data are 404s
       }
       onProgress(++done, urls.length);
     }
   };
-  await Promise.all(Array.from({ length: 8 }, worker));
+  await Promise.all(Array.from({ length: background ? 2 : 8 }, worker));
   if (failed) throw new Error(`${failed} files didn't download; try again on a better connection`);
+}
+
+type Connection = { saveData?: boolean; effectiveType?: string };
+
+/** Background saves run only where they cost little: never with Data Saver on or on 2G. */
+export function backgroundSaveAllowed(): boolean {
+  const c = (navigator as Navigator & { connection?: Connection }).connection;
+  return navigator.onLine && !c?.saveData && !/(^|-)2g$/.test(c?.effectiveType ?? "");
+}
+
+/** Runs f once the browser has nothing better to do (Safari has no requestIdleCallback: a few seconds later). */
+export function whenIdle(f: () => void): void {
+  if ("requestIdleCallback" in window) requestIdleCallback(f, { timeout: 10_000 });
+  else setTimeout(f, 3000);
 }

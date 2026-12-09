@@ -47,14 +47,22 @@
   <style>
     details > summary { list-style: none; display: flex; align-items: center; gap: 0.75rem; min-height: 3.5rem; padding: 0.75rem 1rem; cursor: pointer; }
     details > summary:hover { background: var(--accent); }
+    details > summary:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
+    /* a summary's share button sits over it, not in it: a button inside a summary is nested-interactive */
+    .share-wrap { position: relative; }
+    .share-wrap > details > summary { padding-right: 4.5rem; }
+    .share-wrap > .share-link { position: absolute; top: 0.375rem; right: 2rem; margin: 0; }
+    .share-head { display: flex; align-items: center; }
     details > summary::-webkit-details-marker { display: none; }
     details > summary > span { flex: 1; }
     details > summary > span > span { display: block; }
     details > summary > span > span + span { font-size: 0.875rem; color: var(--muted-foreground); }
-    details > summary::after { content: "›"; color: var(--muted-foreground); }
+    details > summary::after { content: "›" / ""; color: var(--muted-foreground); }
     details[open] > summary::after { transform: rotate(90deg); }
     @media (prefers-reduced-motion: no-preference) { details > summary::after { transition: transform 150ms; } }
     details > div { display: flex; flex-direction: column; gap: 0.75rem; padding: 0.25rem 1rem 1rem; font-size: 0.875rem; }
+    /* app store links: 44px targets (WCAG 2.5.5) */
+    .store-link { display: inline-flex; align-items: center; min-height: 2.75rem; min-width: 2.75rem; text-decoration: underline; text-underline-offset: 2px; }
     ol.steps { counter-reset: step; display: flex; flex-direction: column; gap: 0.75rem; }
     ol.steps > li { counter-increment: step; position: relative; padding-left: 2.25rem; }
     ol.steps > li::before {
@@ -358,13 +366,13 @@
         <table class="w-full text-sm">
           <thead class="sr-only"><tr><th scope="col">App</th><th scope="col">Android</th><th scope="col">iPhone</th></tr></thead>
           <tbody class="divide-y">
-          <tr><th scope="row" class="py-1 pr-3 text-left align-middle font-normal"><span class="block font-medium">RailOne</span><span class="block text-muted-foreground">Local train tickets and passes</span></th><td class="py-1 pr-3 align-middle"><a class="inline-flex min-h-11 items-center underline underline-offset-2" rel="noopener" href="https://play.google.com/store/apps/details?id=org.cris.aikyam" aria-label="RailOne for Android">Android</a></td><td class="py-1 align-middle"><a class="inline-flex min-h-11 items-center underline underline-offset-2" rel="noopener" href="https://apps.apple.com/in/app/railone/id6473384334" aria-label="RailOne for iPhone">iPhone</a></td></tr>
-          <tr><th scope="row" class="py-1 pr-3 text-left align-middle font-normal"><span class="block font-medium">Mumbai One</span><span class="block text-muted-foreground">One ticket across local trains, metro and BEST buses</span></th><td class="py-1 pr-3 align-middle"><a class="inline-flex min-h-11 items-center underline underline-offset-2" rel="noopener" href="https://play.google.com/store/apps/details?id=com.mmrda" aria-label="Mumbai One for Android">Android</a></td><td class="py-1 align-middle"><a class="inline-flex min-h-11 items-center underline underline-offset-2" rel="noopener" href="https://apps.apple.com/in/app/mumbai-one/id6478221525" aria-label="Mumbai One for iPhone">iPhone</a></td></tr>
-          <tr><th scope="row" class="py-1 pr-3 text-left align-middle font-normal"><span class="block font-medium">m-Indicator</span><span class="block text-muted-foreground">Local train and bus timetables</span></th><td class="py-1 pr-3 align-middle"><a class="inline-flex min-h-11 items-center underline underline-offset-2" rel="noopener" href="https://play.google.com/store/apps/details?id=com.mobond.mindicator" aria-label="m-Indicator for Android">Android</a></td><td class="py-1 align-middle"><a class="inline-flex min-h-11 items-center underline underline-offset-2" rel="noopener" href="https://apps.apple.com/in/app/m-indicator/id593278253" aria-label="m-Indicator for iPhone">iPhone</a></td></tr>
-          <tr><th scope="row" class="py-1 pr-3 text-left align-middle font-normal"><span class="block font-medium">Chalo</span><span class="block text-muted-foreground">BEST bus tickets and live tracking</span></th><td class="py-1 pr-3 align-middle"><a class="inline-flex min-h-11 items-center underline underline-offset-2" rel="noopener" href="https://play.google.com/store/apps/details?id=app.zophop" aria-label="Chalo for Android">Android</a></td><td class="py-1 align-middle"><a class="inline-flex min-h-11 items-center underline underline-offset-2" rel="noopener" href="https://apps.apple.com/in/app/chalo-live-bus-tracking-app/id1607824800" aria-label="Chalo for iPhone">iPhone</a></td></tr>
-          <tr><th scope="row" class="py-1 pr-3 text-left align-middle font-normal"><span class="block font-medium">Uber</span><span class="block text-muted-foreground">Cabs and autos</span></th><td class="py-1 pr-3 align-middle"><a class="inline-flex min-h-11 items-center underline underline-offset-2" rel="noopener" href="https://play.google.com/store/apps/details?id=com.ubercab" aria-label="Uber for Android">Android</a></td><td class="py-1 align-middle"><a class="inline-flex min-h-11 items-center underline underline-offset-2" rel="noopener" href="https://apps.apple.com/in/app/uber-rides-eats-and-more/id368677368" aria-label="Uber for iPhone">iPhone</a></td></tr>
-          <tr><th scope="row" class="py-1 pr-3 text-left align-middle font-normal"><span class="block font-medium">Ola</span><span class="block text-muted-foreground">Cabs and autos</span></th><td class="py-1 pr-3 align-middle"><a class="inline-flex min-h-11 items-center underline underline-offset-2" rel="noopener" href="https://play.google.com/store/apps/details?id=com.olacabs.customer" aria-label="Ola for Android">Android</a></td><td class="py-1 align-middle"><a class="inline-flex min-h-11 items-center underline underline-offset-2" rel="noopener" href="https://apps.apple.com/in/app/ola-book-cab-auto-bike-taxi/id539179365" aria-label="Ola for iPhone">iPhone</a></td></tr>
-          <tr><th scope="row" class="py-1 pr-3 text-left align-middle font-normal"><span class="block font-medium">Rapido</span><span class="block text-muted-foreground">Autos, cabs and bike taxis</span></th><td class="py-1 pr-3 align-middle"><a class="inline-flex min-h-11 items-center underline underline-offset-2" rel="noopener" href="https://play.google.com/store/apps/details?id=com.rapido.passenger" aria-label="Rapido for Android">Android</a></td><td class="py-1 align-middle"><a class="inline-flex min-h-11 items-center underline underline-offset-2" rel="noopener" href="https://apps.apple.com/in/app/rapido-bike-taxi-auto-cabs/id1198464606" aria-label="Rapido for iPhone">iPhone</a></td></tr>
+          <tr><th scope="row" class="py-1 pr-3 text-left align-middle font-normal"><span class="block font-medium">RailOne</span><span class="block text-muted-foreground">Local train tickets and passes</span></th><td class="py-1 pr-3 align-middle"><a class="store-link" rel="noopener" href="https://play.google.com/store/apps/details?id=org.cris.aikyam" aria-label="RailOne for Android">Android</a></td><td class="py-1 align-middle"><a class="store-link" rel="noopener" href="https://apps.apple.com/in/app/railone/id6473384334" aria-label="RailOne for iPhone">iPhone</a></td></tr>
+          <tr><th scope="row" class="py-1 pr-3 text-left align-middle font-normal"><span class="block font-medium">Mumbai One</span><span class="block text-muted-foreground">One ticket across local trains, metro and BEST buses</span></th><td class="py-1 pr-3 align-middle"><a class="store-link" rel="noopener" href="https://play.google.com/store/apps/details?id=com.mmrda" aria-label="Mumbai One for Android">Android</a></td><td class="py-1 align-middle"><a class="store-link" rel="noopener" href="https://apps.apple.com/in/app/mumbai-one/id6478221525" aria-label="Mumbai One for iPhone">iPhone</a></td></tr>
+          <tr><th scope="row" class="py-1 pr-3 text-left align-middle font-normal"><span class="block font-medium">m-Indicator</span><span class="block text-muted-foreground">Local train and bus timetables</span></th><td class="py-1 pr-3 align-middle"><a class="store-link" rel="noopener" href="https://play.google.com/store/apps/details?id=com.mobond.mindicator" aria-label="m-Indicator for Android">Android</a></td><td class="py-1 align-middle"><a class="store-link" rel="noopener" href="https://apps.apple.com/in/app/m-indicator/id593278253" aria-label="m-Indicator for iPhone">iPhone</a></td></tr>
+          <tr><th scope="row" class="py-1 pr-3 text-left align-middle font-normal"><span class="block font-medium">Chalo</span><span class="block text-muted-foreground">BEST bus tickets and live tracking</span></th><td class="py-1 pr-3 align-middle"><a class="store-link" rel="noopener" href="https://play.google.com/store/apps/details?id=app.zophop" aria-label="Chalo for Android">Android</a></td><td class="py-1 align-middle"><a class="store-link" rel="noopener" href="https://apps.apple.com/in/app/chalo-live-bus-tracking-app/id1607824800" aria-label="Chalo for iPhone">iPhone</a></td></tr>
+          <tr><th scope="row" class="py-1 pr-3 text-left align-middle font-normal"><span class="block font-medium">Uber</span><span class="block text-muted-foreground">Cabs and autos</span></th><td class="py-1 pr-3 align-middle"><a class="store-link" rel="noopener" href="https://play.google.com/store/apps/details?id=com.ubercab" aria-label="Uber for Android">Android</a></td><td class="py-1 align-middle"><a class="store-link" rel="noopener" href="https://apps.apple.com/in/app/uber-rides-eats-and-more/id368677368" aria-label="Uber for iPhone">iPhone</a></td></tr>
+          <tr><th scope="row" class="py-1 pr-3 text-left align-middle font-normal"><span class="block font-medium">Ola</span><span class="block text-muted-foreground">Cabs and autos</span></th><td class="py-1 pr-3 align-middle"><a class="store-link" rel="noopener" href="https://play.google.com/store/apps/details?id=com.olacabs.customer" aria-label="Ola for Android">Android</a></td><td class="py-1 align-middle"><a class="store-link" rel="noopener" href="https://apps.apple.com/in/app/ola-book-cab-auto-bike-taxi/id539179365" aria-label="Ola for iPhone">iPhone</a></td></tr>
+          <tr><th scope="row" class="py-1 pr-3 text-left align-middle font-normal"><span class="block font-medium">Rapido</span><span class="block text-muted-foreground">Autos, cabs and bike taxis</span></th><td class="py-1 pr-3 align-middle"><a class="store-link" rel="noopener" href="https://play.google.com/store/apps/details?id=com.rapido.passenger" aria-label="Rapido for Android">Android</a></td><td class="py-1 align-middle"><a class="store-link" rel="noopener" href="https://apps.apple.com/in/app/rapido-bike-taxi-auto-cabs/id1198464606" aria-label="Rapido for iPhone">iPhone</a></td></tr>
           </tbody>
         </table>
       </div>
@@ -373,6 +381,9 @@
       </p>
     </section>
     </main>
+  <footer class="mt-6 border-t pt-2 text-sm text-muted-foreground no-print">
+    <a class="inline-flex min-h-11 items-center underline underline-offset-2" href="https://github.com/saketkc/iitbmap">Source code on GitHub</a>
+  </footer>
   </div>
   <p id="share-status" role="status" class="fixed bottom-4 left-1/2 -translate-x-1/2 rounded-md bg-primary px-3 py-2 text-sm text-primary-foreground empty:hidden"></p>
   <script>
@@ -390,7 +401,11 @@
       }
       var copy = document.getElementById("copy-address");
       copy.addEventListener("click", function () {
-        navigator.clipboard.writeText(document.getElementById("address").textContent).then(function () { copy.textContent = "Copied"; });
+        navigator.clipboard.writeText(document.getElementById("address").textContent).then(function () {
+          copy.textContent = "Copied";
+          status.textContent = "Address copied";
+          setTimeout(function () { copy.textContent = "Copy"; status.textContent = ""; }, 2000);
+        }, function () { status.textContent = "Couldn't copy. Select the address and copy it yourself."; });
       });
       var status = document.getElementById("share-status");
       var icon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>';
@@ -403,16 +418,20 @@
         button.setAttribute("aria-label", "Share a link to " + title);
         button.innerHTML = icon;
         button.addEventListener("click", function (e) {
-          e.preventDefault(); // inside a summary, a click would also toggle the route
           var url = location.origin + location.pathname + location.search + "#" + id;
           // desktop Chrome has navigator.share too; copy there instead
           if (navigator.share && matchMedia("(pointer: coarse)").matches) {
             navigator.share({ title: title + " | How to reach IIT Bombay", url: url }).catch(function () {});
           } else {
-            navigator.clipboard.writeText(url).then(function () { status.textContent = "Link copied"; setTimeout(function () { status.textContent = ""; }, 2000); });
+            navigator.clipboard.writeText(url).then(function () { status.textContent = "Link copied"; setTimeout(function () { status.textContent = ""; }, 2000); }, function () { status.textContent = "Couldn't copy the link"; });
           }
         });
-        el.appendChild(button);
+        // beside the heading or summary, not inside it, so it keeps its own name and role
+        var wrap = document.createElement("div");
+        wrap.className = el.id ? "share-head" : "share-wrap";
+        var target = el.id ? el : el.parentElement;
+        target.replaceWith(wrap);
+        wrap.append(target, button);
       });
       // a hash opens its route, for shared links
       function openHash() {

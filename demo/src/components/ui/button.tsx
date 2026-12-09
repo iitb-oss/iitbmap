@@ -5,7 +5,7 @@ import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "@/lib/utils";
 
 const buttonVariants = cva(
-  "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md text-sm font-medium transition-colors disabled:pointer-events-none disabled:opacity-50 outline-none focus-visible:ring-2 focus-visible:ring-ring [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+  "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md text-sm font-medium transition-colors disabled:pointer-events-none disabled:opacity-50 outline-hidden focus-visible:ring-2 focus-visible:ring-ring [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
   {
     variants: {
       variant: {
@@ -16,11 +16,11 @@ const buttonVariants = cva(
         ghost: "hover:bg-accent hover:text-accent-foreground",
       },
       size: {
-        default: "h-9 px-4 py-2 pointer-coarse:h-11",
-        sm: "h-8 rounded-md px-3 text-xs pointer-coarse:h-11",
+        default: "px-4 py-2 h-11",
+        sm: "rounded-md px-3 text-xs h-11",
         icon: "size-11",
         // full-width labels that may wrap under large text
-        wrap: "h-auto min-h-9 px-4 py-2 whitespace-normal pointer-coarse:min-h-11",
+        wrap: "h-auto px-4 py-2 whitespace-normal min-h-11",
       },
     },
     defaultVariants: { variant: "default", size: "default" },

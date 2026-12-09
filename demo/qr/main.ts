@@ -10,6 +10,8 @@ import { downloadBlob, el } from "../src/lib/utils";
 // canonical site: printed codes outlive any one deployment
 const SITE = new URL("../", document.querySelector<HTMLLinkElement>('link[rel="canonical"]')!.href);
 const root = document.getElementById("groups")!;
+// copies are said here; the button's own new name often isn't read
+const said = el(document.body, "p", { role: "status", className: "sr-only" });
 const LOGO = `${import.meta.env.BASE_URL}iitb-logo.svg`;
 
 const NOTE = "Scan for walking or driving directions";
@@ -66,14 +68,15 @@ function addCard(grid: HTMLElement, name: string, slug: string, centroid: [numbe
   const link = directionsLink(SITE, name).href;
   const card = el(grid, "article", { id: slug, className: "qr-card flex flex-col items-center gap-2 rounded-lg border bg-card p-3 text-center" });
   card.dataset.name = name;
-  el(card, "div", { className: "name font-semibold leading-tight", textContent: name });
+  el(card, "h3", { className: "name font-semibold leading-tight", textContent: name });
   const code = el(card, "a", { href: link, className: "qr-code aspect-square w-full max-w-44 rounded-md p-2", ariaLabel: `Directions to ${name}` });
-  QRCode.toString(link, { type: "svg", margin: 1, errorCorrectionLevel: "M" }).then((svg) => (code.innerHTML = svg));
+  // the link's label says where it goes; the squares say nothing
+  QRCode.toString(link, { type: "svg", margin: 1, errorCorrectionLevel: "M" }).then((svg) => (code.innerHTML = svg.replace("<svg", '<svg aria-hidden="true"')));
   el(card, "div", { className: "muted text-xs text-muted-foreground", textContent: NOTE });
   const digipin = `DIGIPIN ${encodeDigipin(centroid)}`;
   el(card, "div", { className: "muted font-mono text-xs", textContent: digipin });
   const brand = el(card, "div", { className: "brand flex items-center gap-1.5 text-xs font-semibold tracking-wide" });
-  el(brand, "img", { src: LOGO, alt: "IIT Bombay logo", className: "h-[1.6em] w-auto rounded-sm bg-white p-px" });
+  el(brand, "img", { src: LOGO, alt: "", className: "h-[1.6em] w-auto rounded-sm bg-white p-px" });
   brand.append(BRAND);
   // two per row fit a phone's card
   const actions = el(card, "div", { className: "no-print mt-1 grid w-full grid-cols-2 gap-1.5" });
@@ -87,6 +90,7 @@ function addCard(grid: HTMLElement, name: string, slug: string, centroid: [numbe
     const done = await navigator.clipboard.write([new ClipboardItem({ "image/png": image().then(pngBlob) })]).then(() => "Copied", () => "Copy failed");
     const label = button.ariaLabel;
     button.textContent = button.ariaLabel = done;
+    said.textContent = done === "Copied" ? `QR code for ${name} copied` : `Couldn't copy the QR code for ${name}`;
     setTimeout(() => ((button.textContent = "Copy"), (button.ariaLabel = label)), 1500);
   });
   action("PNG", "Download a PNG of", async () => downloadBlob(await pngBlob(await image()), `${slug}-qr.png`));
@@ -131,8 +135,11 @@ const applyFilter = () => {
   cards.forEach((card) => (card.hidden = !!hits && !hits.has(card.dataset.name!)));
   root.querySelectorAll<HTMLElement>(".qr-group").forEach((section) => (section.hidden = !section.querySelector(".qr-card:not([hidden])")));
   const shown = root.querySelectorAll(".qr-card:not([hidden])").length;
-  count.textContent = hits ? `${shown} of ${cards.length} places` : `${cards.length} places`;
+  // the count is a status: said after typing settles, not per key
+  clearTimeout(countTimer);
+  countTimer = setTimeout(() => (count.textContent = hits ? `${shown} of ${cards.length} places` : `${cards.length} places`), hits ? 700 : 0);
 };
+let countTimer: ReturnType<typeof setTimeout> | undefined;
 filter.oninput = applyFilter;
 applyFilter();
 

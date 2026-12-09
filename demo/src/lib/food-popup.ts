@@ -1,7 +1,8 @@
 import type { FoodProps } from "../../../src/index";
 
-const MESS_MENU = "https://insti.app/mess";
-const https = (url: string | undefined) => (url?.startsWith("https://") ? url : undefined);
+export const MESS_MENU = "https://insti.app/mess";
+/** The link only if it is https: the sheet is hand-edited. */
+export const https = (url: string | undefined) => (url?.startsWith("https://") ? url : undefined);
 
 /** Popup body for a food place. */
 export function foodPopup(p: FoodProps): HTMLElement {

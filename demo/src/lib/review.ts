@@ -32,7 +32,7 @@ function describe(f: maplibregl.MapGeoJSONFeature | undefined): Target {
   return { place, kind: layer === "streets" ? "road" : layer, shown: "" };
 }
 
-const FIELD = "rounded-md border border-border bg-background px-2 min-h-11";
+const FIELD = "rounded-md border border-input bg-background px-2 min-h-11";
 const field = (parent: HTMLElement, text: string, props: Record<string, unknown>) =>
   el(el(parent, "label", { className: "grid gap-1 text-muted-foreground", textContent: text }), "input", { className: FIELD, ...props });
 
@@ -54,6 +54,7 @@ function form(t: Target, at: [number, number], close: () => void): HTMLElement {
       for (const c of choices) c.ariaPressed = String(c === b);
       fix.hidden = label === "Correct";
       send.disabled = false;
+      resetConfirm(); // a new verdict asks for confirming again
     };
     return b;
   });
@@ -72,12 +73,25 @@ function form(t: Target, at: [number, number], close: () => void): HTMLElement {
     fixFloors = field(fix, "Floors above ground (G+?)", { type: "number", min: "0", max: "40", inputMode: "numeric",
       placeholder: t.shown ? `Map says ${t.shown}` : "0 for ground floor only" });
   }
-  const comment = el(root, "textarea", { rows: 3, placeholder: "Anything else? Position, entrance, days closed...", ariaLabel: "Comment", className: "rounded-md border border-border bg-background p-2" });
-  const name = el(root, "input", { value: localStorage.getItem(NAME_KEY) ?? "", placeholder: "Your name (optional)", ariaLabel: "Your name", className: FIELD });
+  const comment = el(root, "textarea", { rows: 3, placeholder: "Anything else? Position, entrance, days closed...", ariaLabel: "Comment", className: "rounded-md border border-input bg-background p-2" });
+  const name = el(root, "input", { value: localStorage.getItem(NAME_KEY) ?? "", placeholder: "Your name (optional)", ariaLabel: "Your name", autocomplete: "name", className: FIELD });
   const send = el(root, "button", { type: "button", disabled: true, className: `${BUTTON} bg-primary text-primary-foreground disabled:opacity-50`, textContent: "Send" });
   const status = el(root, "div", { className: "text-muted-foreground", role: "status" });
 
+  // a second press sends, so a stray tap can't post (WCAG 3.3.6); any edit asks again
+  let confirming = false;
+  function resetConfirm() {
+    confirming = false;
+    send.textContent = "Send";
+  }
+  root.addEventListener("input", resetConfirm);
   send.onclick = async () => {
+    if (!confirming) {
+      confirming = true;
+      send.textContent = "Confirm and send";
+      status.textContent = "Check your answers, then press Confirm and send.";
+      return;
+    }
     const reviewer = name.value.trim();
     localStorage.setItem(NAME_KEY, reviewer);
     send.disabled = true;
@@ -103,7 +117,7 @@ function form(t: Target, at: [number, number], close: () => void): HTMLElement {
       setTimeout(close, 1200);
     } catch {
       send.disabled = false;
-      status.textContent = "Couldn't send. Check your connection and press Send again.";
+      status.textContent = "Couldn't send. Check your connection and press Confirm and send again.";
     }
   };
   return root;
@@ -127,5 +141,7 @@ export function installReview(map: maplibregl.Map, Popup: typeof maplibregl.Popu
     map.easeTo({ center: e.lngLat, offset: [0, map.getContainer().clientHeight * 0.35] });
     const popup = new Popup({ maxWidth: "300px", focusAfterOpen: true, anchor: "bottom" }).setLngLat(e.lngLat);
     popup.setDOMContent(form(t, at, () => popup.remove())).addTo(map);
+    // focus was in the form; hand it back to the map rather than <body>
+    popup.on("close", () => map.getCanvas().focus());
   });
 }
