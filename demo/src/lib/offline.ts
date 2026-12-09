@@ -23,9 +23,10 @@ export async function saveOffline(urls: string[], onProgress: (done: number, tot
     for (let url = queue.pop(); url; url = queue.pop()) {
       if (!(await cache.match(url))) {
         const res = await fetch(url, background ? ({ priority: "low" } as RequestInit) : undefined).catch(() => null);
-        // a controlling service worker has already saved it
-        if (res?.ok && !navigator.serviceWorker?.controller) await cache.put(url, res);
-        else if (res?.status !== 404) failed++; // tiles outside the data are 404s
+        if (res?.ok) {
+          // a controlling service worker has already saved it
+          if (!navigator.serviceWorker?.controller) await cache.put(url, res);
+        } else if (res?.status !== 404) failed++; // tiles outside the data are 404s
       }
       onProgress(++done, urls.length);
     }
