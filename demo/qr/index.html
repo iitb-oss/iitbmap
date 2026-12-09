@@ -51,7 +51,7 @@
 <body>
   <div class="mx-auto flex max-w-5xl flex-col gap-6 px-4 py-6" style="padding-top: max(24px, env(safe-area-inset-top))">
     <header class="no-print flex items-center gap-3">
-      <img src="/iitb-logo.svg" alt="IIT Bombay logo" class="size-10 shrink-0 rounded-md bg-white p-0.5" />
+      <img src="/iitb-logo.svg" alt="" class="size-10 shrink-0 rounded-md bg-white p-0.5" />
       <h1 class="min-w-0 flex-1 font-[family-name:var(--font-display)] text-2xl font-semibold leading-tight">QR codes for every building</h1>
       <a href="../" class="inline-flex min-h-11 shrink-0 items-center rounded-md border px-3 text-sm font-medium hover:bg-accent">Campus map</a>
     </header>
@@ -59,14 +59,17 @@
     <div class="no-print flex flex-wrap items-center gap-3">
       <label class="min-w-0 flex-1">
         <span class="sr-only">Find a building</span>
-        <input id="filter" type="search" placeholder="Find a building, hostel or cafe" autocomplete="off"
-          class="min-h-11 w-full rounded-md border bg-background px-3 text-base" />
+        <input id="filter" type="search" placeholder="Building, hostel or cafe" autocomplete="off"
+          class="min-h-11 w-full rounded-md border border-input bg-background px-3 text-base" />
       </label>
       <button id="print-all" type="button" class="min-h-11 rounded-md border px-3 text-sm font-medium hover:bg-accent">Print all shown</button>
       <p id="count" class="w-full text-sm text-muted-foreground" role="status"></p>
     </div>
 
     <main id="groups" class="flex flex-col gap-8"></main>
+  <footer class="mt-6 border-t pt-2 text-sm text-muted-foreground no-print">
+    <a class="inline-flex min-h-11 items-center underline underline-offset-2" href="https://github.com/saketkc/iitbmap">Source code on GitHub</a>
+  </footer>
   </div>
   <script type="module" src="./main.ts"></script>
 </body>

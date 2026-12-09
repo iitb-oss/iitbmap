@@ -25,3 +25,7 @@ cache/
 
 # master plan check work dir (PDFs, renders, report)
 scripts/masterplan/
+
+# playwright
+test-results/
+playwright-report/

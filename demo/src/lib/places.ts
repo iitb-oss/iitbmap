@@ -5,6 +5,8 @@ import { buildingSlug, slugFromPathname } from "./building-url";
 import { decodeDigipin } from "./digipin";
 
 export const MY_LOCATION_LABEL = "My current location";
+/** "My current location", or a shorter way of typing it: "my location", "current location". */
+export const isMyLocation = (value: string): boolean => /^(my )?(current )?location$/i.test(value.trim());
 export const SITE_TITLE = "IIT Bombay Campus Map";
 
 const FOOD_SQUARES: Feature<Polygon>[] = IITB_FOOD.features.map((f) => {
@@ -61,13 +63,19 @@ export function unresolvedMessage(value: string): string {
     : `No place called "${value.trim()}". Pick one from the list, or type a DIGIPIN.`;
 }
 
-/** "250 m, ~3 min walking": metres under a kilometre. */
+/** "40 m", "1.2 km": to the nearest 10 m, and never "0 m". */
+export const formatMetres = (m: number): string => {
+  const r = Math.round(m / 10) * 10;
+  return r < 1000 ? `${r || 10} m` : `${(m / 1000).toFixed(1)} km`;
+};
+
+/** "250 m, about 3 min walking". */
 export function formatRouteInfo(route: Route, profile: RoutingProfile, sep = ", "): string {
   const m = route.distanceMeters;
-  const distance = m < 1000 ? `${Math.round(m / 10) * 10} m` : `${(m / 1000).toFixed(1)} km`;
+  const distance = formatMetres(m);
   // a driver walks the ends that follow no road
   const c = route.coordinates;
   const onFoot = profile === "walk" ? m : Math.min(m, haversineMeters(c[0], c[1]) + haversineMeters(c[c.length - 2], c[c.length - 1]));
   const minutes = Math.max(1, Math.round((onFoot / 5000 + (m - onFoot) / 20000) * 60));
-  return `${distance}${sep}~${minutes} min ${profile === "walk" ? "walking" : "driving"}`;
+  return `${distance}${sep}about ${minutes} min ${profile === "walk" ? "walking" : "driving"}`;
 }

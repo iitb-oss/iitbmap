@@ -1,6 +1,6 @@
 import * as React from "react";
 import type maplibregl from "maplibre-gl";
-import { ArrowUp, ArrowUpDown, Car, ChevronDown, CornerUpLeft, CornerUpRight, Clock, CloudDownload, Download, Flag, Footprints, MapPin, Navigation, QrCode, Settings, Share2, Star, TrainFront, Undo2, Utensils, X } from "lucide-react";
+import { ArrowUpDown, Car, Clock, CloudDownload, Code, Download, Flag, Footprints, MapPin, Navigation, QrCode, Settings, Share2, Star, TrainFront, Utensils, X } from "lucide-react";
 
 import {
   getCampusStyle,
@@ -8,7 +8,6 @@ import {
   CAMPUS_MAX_BOUNDS,
   MIN_ZOOM,
   MAX_ZOOM,
-  CAMPUS_SOURCE_ID,
   STOREY_M,
   filterBuildings,
   setFoodLabelsVisible,
@@ -33,7 +32,11 @@ import {
 import { readSharedRoute, routeLink, writeSharedRoute, type SharedRoute } from "@/lib/route-url";
 import { buildingSlug, placeLink } from "@/lib/building-url";
 import { decodeDigipin, encodeDigipin } from "@/lib/digipin";
-import { saveOffline, tilesIn } from "@/lib/offline";
+import { OFFLINE_OK, useOfflineSave } from "@/lib/use-offline-save";
+import { whenIdle } from "@/lib/offline";
+import { ROUTE_ARROW_LAYER_ID, ROUTE_HIT_LAYER_ID, ROUTE_LAYER_ID, ROUTE_LEG_LAYER_ID, arrowColor, drawRoomFloor, drawRouteLayer, routeColor } from "@/lib/route-layer";
+import { DARK_QUERY, INSTALL_HINT, readThemePref, useStoredFlag, writeThemePref, type InstallPromptEvent, type ThemePref } from "@/lib/prefs";
+import { DigipinHint, FoldedLine, FoodDetails, LINK, LabeledInput, NEW_TAB, TurnIcon } from "@/components/panel-parts";
 import { BOOKING_URL, findRoomHit, findRooms, floorBand, officeHit, roomDetail, roomTitle, roomIndex, roomsByFloor, type RoomData, type RoomHit, type RoomIndex } from "@/lib/rooms";
 import { addRecent, loadPlaces, storePlaces, toggleSaved } from "@/lib/saved-places";
 import { foodPopup } from "@/lib/food-popup";
@@ -42,11 +45,14 @@ import { EDIT_ENABLED, downloadEdits, loadEdits, saveEdits } from "@/lib/edits";
 import { REVIEW_ENABLED, installReview } from "@/lib/review";
 import { drawDraft, installEditor } from "@/lib/editor";
 import { EditPanel } from "@/components/edit-panel";
-import { MY_LOCATION_LABEL, PLACE_NAMES, findPlace, findPlaceCentroid, placeFromPathname, unresolvedMessage, formatRouteInfo, resolvePlace } from "@/lib/places";
+import { MY_LOCATION_LABEL, PLACE_NAMES, isMyLocation, findPlace, findPlaceCentroid, placeFromPathname, unresolvedMessage, formatRouteInfo, resolvePlace } from "@/lib/places";
 import { isFolded, panelMode } from "@/lib/panel-mode";
-import { cn } from "@/lib/utils";
+import { cn, toErrorMessage } from "@/lib/utils";
 import { haversineMeters } from "../../src/geo";
-import { OFF_ROUTE_M, nextTurn, routeProgress, turnLine, viaLabels } from "@/lib/guidance";
+import { OFF_ROUTE_M, routeProgress, turnLine, viaLabels, withLandmarks } from "@/lib/guidance";
+import { askForCompass, speak } from "@/lib/walking";
+import { useGuidance } from "@/lib/use-guidance";
+import { GEO_DENIED, gateNoteText, spokenStatus } from "@/lib/announcement";
 import { PALETTE } from "../../src/style";
 
 // the routing graph is its own chunk, fetched after first paint
@@ -68,13 +74,6 @@ import { RoomList } from "@/components/room-list";
 import { BUILDING_GROUPS, FOOD_FEATURES, FOOD_GROUPS } from "@/lib/building-groups";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { BuildingCombobox, type ExtraSuggestion } from "@/components/building-combobox";
-
-const ROUTE_SOURCE_ID = "demo-route";
-const ROUTE_LAYER_ID = "demo-route-line";
-const ROUTE_LEG_LAYER_ID = "demo-route-leg";
-const ROUTE_HIT_LAYER_ID = "demo-route-hit";
-const ROUTE_ARROW_LAYER_ID = "demo-route-arrow";
-const ROOM_FLOOR_ID = "demo-room-floor";
 
 // map filter chips: the building list's groups, plus food places
 const SHOW_OPTIONS = [...BUILDING_GROUPS.map(({ id, label }) => ({ id: id as string, label })), { id: "food", label: "Food" }];
@@ -101,27 +100,6 @@ function applyShown(map: maplibregl.Map, shown: string[]) {
   setFoodHighlight(map, isFoodOnly(shown));
 }
 
-/** Chromium's beforeinstallprompt event; not in the DOM typings. */
-interface InstallPromptEvent extends Event {
-  prompt(): Promise<unknown>;
-}
-// iOS installs only via Safari's Share menu
-const STANDALONE =
-  window.matchMedia("(display-mode: standalone)").matches || (navigator as Navigator & { standalone?: boolean }).standalone === true;
-const UA = navigator.userAgent;
-const INSTALL_DISMISSED_KEY = "iitbmap-install-dismissed";
-// Safari has no install prompt
-const INSTALL_HINT = STANDALONE
-  ? null
-  : /iPhone|iPad|iPod/.test(UA)
-    ? "Tap Share, then Add to Home Screen."
-    : /Macintosh/.test(UA) && /Safari/.test(UA) && !/Chrome|Chromium|Edg|Firefox/.test(UA)
-      ? "In Safari, choose File, then Add to Dock."
-      : null;
-
-// the service worker serves saved tiles, and it runs in production builds only
-const OFFLINE_OK = "caches" in window && "serviceWorker" in navigator && !import.meta.env.DEV;
-
 const isFoodOnly = (shown: string[]) => shown.length === 1 && shown[0] === "food";
 
 // the URL the page opened with: a shared link names a place or a route
@@ -138,14 +116,14 @@ const FULL_URL = (() => {
 
 // Opened via a /b/<slug>/ share page: that place is the destination.
 const sharedPlace = placeFromPathname(window.location.pathname);
+/** A QR code (directionsLink): readSharedRoute starts it from my location; without one it falls back to the Main Gate. */
+const QR_DIRECTIONS = !!sharedPlace && START_URL.searchParams.has("directions");
 
 interface RouteState {
   routes: Route[];
   selectedIndex: number;
-}
-
-function toErrorMessage(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
+  /** "from Hostel 1 to Gymkhana": the places these routes were found for; the fields may since have moved on */
+  between?: string;
 }
 
 /** Start is a ringed dot and the destination a pin, so they differ in shape as well as colour; the theme effect sets the colours. */
@@ -178,186 +156,8 @@ function setCaption(marker: maplibregl.Marker, caption: Caption | null, name = "
   el.append(box);
 }
 
-type ThemePref = "system" | "light" | "dark";
-// key shared with the inline scripts in index.html and reach/index.html
-const THEME_KEY = "iitbmap-theme";
-const DARK_QUERY = window.matchMedia("(prefers-color-scheme: dark)");
-
-function readThemePref(): ThemePref {
-  try {
-    const v = localStorage.getItem(THEME_KEY);
-    if (v === "light" || v === "dark") return v;
-  } catch {
-    // storage blocked: fall back to the system theme
-  }
-  return "system";
-}
-
-function writeThemePref(pref: ThemePref): void {
-  try {
-    if (pref === "system") localStorage.removeItem(THEME_KEY);
-    else localStorage.setItem(THEME_KEY, pref);
-  } catch {
-    // storage blocked: the choice lasts for this visit only
-  }
-}
-
-function readInstallDismissed(): boolean {
-  try {
-    return localStorage.getItem(INSTALL_DISMISSED_KEY) === "1";
-  } catch {
-    return false;
-  }
-}
-
-function writeInstallDismissed(): void {
-  try {
-    localStorage.setItem(INSTALL_DISMISSED_KEY, "1");
-  } catch {
-    // storage blocked: dismissed for this visit only
-  }
-}
-
-// alternatives in the theme's routeAlt, which keeps 4:1 against the campus green
-function routeColor(dark: boolean): maplibregl.ExpressionSpecification {
-  const c = PALETTE[dark ? "dark" : "light"];
-  return ["case", ["get", "selected"], c.route, c.routeAlt];
-}
-
-// map.setStyle() wipes custom sources/layers, so this is called from both the
-// route-sync effect and the style.load handler (the tile/glyph-URL "Apply" path
-// still rebuilds the whole style). Dark mode uses setCampusTheme() instead, which
-// doesn't call setStyle(), so it doesn't need this.
-
-/** Direction marks on the route line, which is pale in the dark theme. */
-const arrowColor = (dark: boolean) => (dark ? "#1c1917" : "#fff");
-
-function drawRouteLayer(map: maplibregl.Map, routes: Route[], selectedIndex: number) {
-  const features = routes
-    .map((route, index) => ({ route, index, selected: index === selectedIndex }))
-    .sort((a, b) => Number(a.selected) - Number(b.selected))
-    // endpoint-to-road legs follow no mapped path; the other routes' legs would stack their dashes on these
-    .flatMap(({ route: { coordinates: c }, index, selected }): GeoJSON.Feature<GeoJSON.LineString>[] =>
-      [
-        { leg: true, coordinates: selected ? c.slice(0, 2) : [] },
-        { leg: true, coordinates: selected ? c.slice(-2) : [] },
-        { leg: false, coordinates: c.slice(1, -1) },
-      ]
-        .filter(({ coordinates }) => coordinates.length > 1) // both ends on one road point leave a single vertex
-        .map(({ leg, coordinates }) => ({
-          type: "Feature",
-          properties: { selected, leg, index },
-          geometry: { type: "LineString", coordinates },
-        })),
-    );
-  const data: GeoJSON.FeatureCollection<GeoJSON.LineString> = { type: "FeatureCollection", features };
-
-  const source = map.getSource(ROUTE_SOURCE_ID) as maplibregl.GeoJSONSource | undefined;
-  if (source) {
-    source.setData(data);
-  } else {
-    map.addSource(ROUTE_SOURCE_ID, { type: "geojson", data });
-    const paint = {
-      "line-color": routeColor(document.documentElement.classList.contains("dark")),
-      "line-width": ["case", ["get", "selected"], 5, 3],
-      "line-opacity": ["case", ["get", "selected"], 0.9, 0.6],
-    } satisfies maplibregl.LineLayerSpecification["paint"];
-    map.addLayer({
-      id: ROUTE_LAYER_ID,
-      type: "line",
-      source: ROUTE_SOURCE_ID,
-      filter: ["!", ["get", "leg"]],
-      layout: { "line-cap": "round", "line-join": "round" },
-      paint,
-    });
-    map.addLayer({
-      id: ROUTE_LEG_LAYER_ID,
-      type: "line",
-      source: ROUTE_SOURCE_ID,
-      filter: ["get", "leg"],
-      paint: { ...paint, "line-dasharray": [0.5, 1.5] },
-    });
-    // a finger-wide target over each route, so a tap on a grey one picks it
-    map.addLayer({
-      id: ROUTE_HIT_LAYER_ID,
-      type: "line",
-      source: ROUTE_SOURCE_ID,
-      filter: ["!", ["get", "leg"]],
-      paint: { "line-width": 24, "line-opacity": 0 },
-    });
-    map.addLayer({
-      id: ROUTE_ARROW_LAYER_ID,
-      type: "symbol",
-      source: ROUTE_SOURCE_ID,
-      filter: ["all", ["get", "selected"], ["!", ["get", "leg"]]],
-      layout: {
-        "symbol-placement": "line",
-        "symbol-spacing": 90,
-        "text-field": ">",
-        "text-font": ["Inter Regular"],
-        "text-size": 13,
-        "text-keep-upright": false,
-        "text-allow-overlap": true,
-        "text-ignore-placement": true,
-      },
-      paint: { "text-color": arrowColor(document.documentElement.classList.contains("dark")) },
-    });
-  }
-}
-
-/** The picked room's storey, in the pin's colour; 3D view only, where height reads as a floor. */
-function drawRoomFloor(map: maplibregl.Map, band: GeoJSON.Feature | null, shown: boolean, dark: boolean) {
-  const data: GeoJSON.FeatureCollection = { type: "FeatureCollection", features: band ? [band] : [] };
-  const source = map.getSource(ROOM_FLOOR_ID) as maplibregl.GeoJSONSource | undefined;
-  if (source) source.setData(data);
-  else {
-    map.addSource(ROOM_FLOOR_ID, { type: "geojson", data });
-    map.addLayer({
-      id: ROOM_FLOOR_ID,
-      type: "fill-extrusion",
-      source: ROOM_FLOOR_ID,
-      paint: { "fill-extrusion-base": ["get", "base"], "fill-extrusion-height": ["get", "top"], "fill-extrusion-opacity": 0.9 },
-    });
-  }
-  map.setPaintProperty(ROOM_FLOOR_ID, "fill-extrusion-color", PALETTE[dark ? "dark" : "light"].pin);
-  map.setLayoutProperty(ROOM_FLOOR_ID, "visibility", shown ? "visible" : "none");
-}
-
 function openFoodPopup(map: maplibregl.Map, props: FoodProps, at: [number, number]) {
   new MapLibre.Popup({ maxWidth: "240px", focusAfterOpen: false }).setLngLat(at).setDOMContent(foodPopup(props)).addTo(map);
-}
-
-function LabeledInput({
-  id,
-  label,
-  value,
-  onChange,
-}: {
-  id: string;
-  label: string;
-  value: string;
-  onChange: (value: string) => void;
-}) {
-  return (
-    <div className="flex flex-col gap-1">
-      <Label htmlFor={id} className="text-xs text-muted-foreground">
-        {label}
-      </Label>
-      <Input id={id} value={value} onChange={(e) => onChange(e.target.value)} />
-    </div>
-  );
-}
-
-function DigipinHint({ label, place }: { label: string; place: [number, number] | null | undefined }) {
-  if (!place) return null;
-  return (
-    <details className="-mt-1 px-1 text-xs text-muted-foreground">
-      <summary className="cursor-pointer">
-        {label} · DIGIPIN <span className="font-mono select-all">{encodeDigipin(place)}</span>
-      </summary>
-      <p className="pb-1">India Post's code for this exact spot. Paste it into From or To, here or in any DIGIPIN app.</p>
-    </details>
-  );
 }
 
 // panel starts open and routes fit beside it from this width up
@@ -365,41 +165,14 @@ const WIDE_SCREEN = "(min-width: 640px)";
 // phones fold the panel after routing, upright or on their side
 const FOLD_SCREEN = "(max-width: 639px), (max-height: 500px)";
 const FIT_PADDING = 48;
-const NEW_ISSUE_URL = "https://github.com/saketkc/iitbmap/issues/new";
+const REPO_URL = "https://github.com/saketkc/iitbmap";
+const NEW_ISSUE_URL = `${REPO_URL}/issues/new`;
 
-// a building's centroid can sit this far inside it
-const ARRIVE_M = 30;
 /** Where directions start for someone outside the campus. */
 const GATE = "Main Gate (Gate 2)";
 
-/** The arrow for a step's text, so the banner reads at a glance. */
-function TurnIcon({ text }: { text: string }) {
-  const Icon = text.startsWith("Arrive") ? MapPin : text.includes("U-turn") ? Undo2 : / left/.test(text) ? CornerUpLeft : / right/.test(text) ? CornerUpRight : ArrowUp;
-  return <Icon className="size-5 shrink-0" aria-hidden />;
-}
 // beyond this the fix can't place you on the right path
 const ROUGH_FIX_M = 50;
-// the glyphs the labels use: Latin and general punctuation
-const GLYPH_RANGES = ["0-255", "8192-8447"];
-
-/** The folded panel's one line; a tap unfolds it. */
-function FoldedLine({ title, subtitle, label, className, onClick }: { title: string; subtitle?: string; label: string; className?: string; onClick: () => void }) {
-  return (
-    <button
-      type="button"
-      className={cn("flex min-h-11 items-center gap-2 rounded-md border px-3 py-1.5 text-left outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring", className)}
-      aria-expanded={false}
-      onClick={onClick}
-    >
-      <span className="min-w-0 flex-1">
-        <span className="block truncate text-sm font-medium">{title}</span>
-        {subtitle && <span className="block truncate text-xs text-muted-foreground">{subtitle}</span>}
-      </span>
-      <ChevronDown className="size-4 shrink-0" aria-hidden />
-      <span className="sr-only">{label}</span>
-    </button>
-  );
-}
 
 export default function App() {
   const mapContainerRef = React.useRef<HTMLElement>(null);
@@ -471,11 +244,16 @@ export default function App() {
   const [routeState, setRouteState] = React.useState<RouteState>({ routes: [], selectedIndex: 0 });
   const selectedRoute = routeState.routes[routeState.selectedIndex];
   const [routing, setRouting] = React.useState<Awaited<typeof routingModule> | null>(null);
+  // every route search clears error, so this needs its own flag
+  const [routingFailed, setRoutingFailed] = React.useState(false);
   React.useEffect(() => {
-    // a failed chunk (offline, map not saved) otherwise leaves Directions waiting
-    routingModule.then(setRouting, () => setError("Directions didn't load. Check your connection and reload."));
+    // a failed chunk (offline on a first visit, campus not saved) otherwise leaves Directions waiting
+    routingModule.then(setRouting, () => setRoutingFailed(true));
   }, []);
   const [error, setError] = React.useState("");
+  const [mapProblem, setMapProblem] = React.useState("");
+  // a QR scan with no location started from the gate
+  const [gateNote, setGateNote] = React.useState(false);
   const [linkCopied, setLinkCopied] = React.useState(false);
   const [manualLink, setManualLink] = React.useState("");
   const [settingsOpen, setSettingsOpen] = React.useState(false);
@@ -537,9 +315,10 @@ export default function App() {
     }
   };
 
-  const fromIsMe = fromValue.trim() === MY_LOCATION_LABEL;
+  const fromIsMe = isMyLocation(fromValue);
   const fromPlace = fromIsMe ? myLocation : resolvePlace(fromValue);
   const toName = findPlace(toValue)?.properties?.name as string | undefined;
+  const foodPlace = toName ? IITB_FOOD.features.find((f) => f.properties.name === toName)?.properties : undefined;
   // a picked room or office, shown while To is still its building
   const [room, setRoom] = React.useState<RoomHit | null>(null);
   const shownRoom = room && room.building === toName ? room : null;
@@ -553,7 +332,8 @@ export default function App() {
   // what the last step and the arrival line call the place
   const destination = shownRoom ? `${roomTitle(shownRoom)}, ${toValue.trim()}` : toValue.trim();
   const steps = React.useMemo(
-    () => (selectedRoute && routing ? routing.routeSteps(selectedRoute, destination) : []),
+    // a turn by a building is easier to find without seeing the map
+    () => (selectedRoute && routing ? withLandmarks(routing.routeSteps(selectedRoute, destination), IITB_BUILDINGS.features) : []),
     [selectedRoute, routing, destination],
   );
   const hasChoice = routeState.routes.length > 1;
@@ -563,6 +343,20 @@ export default function App() {
   React.useEffect(() => {
     if (pickedPlace) foldUnlessTyping();
   }, [pickedPlace]);
+  // a mode change or fold unmounts the pressed control; keep focus in the panel, off <body>
+  const lastFocused = React.useRef<Element | null>(null);
+  React.useEffect(() => {
+    if (focusPending.current || lastFocused.current?.isConnected !== false) return;
+    lastFocused.current = null; // once: a stale one would pull focus later
+    if (document.activeElement && document.activeElement !== document.body) return;
+    (document.getElementById("foldedLine") ?? document.getElementById("panelTitle"))?.focus();
+  });
+  // a place picked from the list, a chip or the map is said; typing already hears the field
+  const [placeSpoken, setPlaceSpoken] = React.useState("");
+  React.useEffect(() => {
+    setPlaceSpoken(pickedPlace && !(document.activeElement instanceof HTMLInputElement) ? `${pickedPlace} selected` : "");
+  }, [pickedPlace]);
+  const showGateNote = gateNote && fromValue.trim() === GATE;
   const appBase = new URL(import.meta.env.BASE_URL, window.location.origin);
   const sharedRoute = (routeIndex: number): SharedRoute => ({ from: fromValue.trim(), to: toValue.trim(), profile, routeIndex, room: shownRoom?.room });
 
@@ -623,9 +417,9 @@ export default function App() {
     }
   };
 
-  const computeRoute = (routeIndex: number, { pushUrl, fit }: { pushUrl: boolean; fit: boolean }) => {
+  // needs no map: routes, steps and guidance work before it loads, or if it never can
+  const computeRoute = (routeIndex: number, { pushUrl, fit, fold = true }: { pushUrl: boolean; fit: boolean; fold?: boolean }) => {
     const map = mapRef.current;
-    if (!map) return;
     setError("");
 
     const to = toPlace;
@@ -648,19 +442,28 @@ export default function App() {
     }
 
     const nextIndex = Math.min(routeIndex, found.length - 1);
-    setRouteState({ routes: found, selectedIndex: nextIndex });
+    // the same route again (the map loading, a debounced repeat) leaves a panel the user has opened alone
+    // latest, not this closure's: the debounce timer holds an older render
+    const { routes: shownRoutes, selectedIndex } = latestRef.current.routeState;
+    const shown = shownRoutes[selectedIndex];
+    const changed = !shown || shown.distanceMeters !== found[nextIndex].distanceMeters || shown.coordinates[0].join() !== found[nextIndex].coordinates[0].join();
+    setRouteState({ routes: found, selectedIndex: nextIndex, between: `from ${fromIsMe ? "your location" : fromValue.trim()} to ${destination}` });
     if (pushUrl) pushRouteUrl(nextIndex);
-    foldUnlessTyping();
+    if (changed && fold) foldUnlessTyping();
 
+    if (map) showRouteOnMap(map, found, fit); // else style.load shows it
+  };
+
+  /** The end markers and, if asked, a fit; the line itself is drawn by the routeState effect or style.load. */
+  const showRouteOnMap = (map: maplibregl.Map, routes: Route[], fit: boolean) => {
     // the GPS dot marks a live start, and moves
-    if (fromIsMe) {
+    if (fromIsMe || !fromPlace) {
       fromMarkerRef.current?.remove();
       fromMarkerRef.current = null;
     } else fromMarkerRef.current = setMarker(map, fromMarkerRef.current, fromPlace, "start", fromValue.trim());
-    toMarkerRef.current = setMarker(map, toMarkerRef.current, to, "end", toValue.trim(), caption);
-
+    if (toPlace) toMarkerRef.current = setMarker(map, toMarkerRef.current, toPlace, "end", toValue.trim(), caption);
     // after the panel folds, so the fit uses the space it frees
-    if (fit) requestAnimationFrame(() => fitClear(map, found.flatMap((r) => r.coordinates)));
+    if (fit) requestAnimationFrame(() => fitClear(map, routes.flatMap((r) => r.coordinates)));
   };
 
   /** Fits the points in the map area the panel and the building list leave visible. */
@@ -698,7 +501,6 @@ export default function App() {
   };
 
   // a recompute after a style reload keeps the selected route
-  const recomputeRoute = () => computeRoute(routeState.selectedIndex, { pushUrl: false, fit: true });
   const pickRoute = (i: number) => {
     setRouteState((s) => ({ ...s, selectedIndex: i }));
     pushRouteUrl(i);
@@ -713,9 +515,19 @@ export default function App() {
     toMarkerRef.current = null;
   };
 
+  // the pressed button unmounts with the mode change; land focus on the field that replaces it
+  const focusPending = React.useRef(false); // the lost-focus recovery waits for it
+  const focusField = (id: string) => {
+    focusPending.current = true;
+    requestAnimationFrame(() => {
+      focusPending.current = false;
+      document.getElementById(id)?.focus();
+    });
+  };
   const openDirections = () => {
     setCollapsed(false);
     setDirections(true);
+    focusField("fromInput");
   };
   // clear From too, or style.load re-routes
   const exitDirections = () => {
@@ -723,11 +535,69 @@ export default function App() {
     setCollapsed(false);
     setFromValue("");
     clearRoute();
+    focusField("toInput");
+  };
+
+  const onFix = (pos: GeolocationPosition) => {
+    // a fix that barely moved keeps the old state, so the app doesn't render per fix
+    const at: [number, number] = [pos.coords.longitude, pos.coords.latitude];
+    setMyLocation((old) => (old && haversineMeters(old, at) < 2 ? old : at));
+    // to 10 m: the off-route and wrong-way margins grow with it, with no step at the "rough" line
+    setAccuracy(Math.round(pos.coords.accuracy / 10) * 10);
+  };
+  // a QR scan without location starts at the gate; an updater, since this can fire before From renders
+  const fallBackToGate = () => {
+    if (!QR_DIRECTIONS) return;
+    setGateNote(true); // said with the route, so the user knows where it starts; shown only while From is the gate
+    setFromValue((v) => (isMyLocation(v) ? GATE : v));
   };
 
   React.useEffect(() => {
     let cancelled = false;
     let removeMap = () => {};
+    let watch: number | undefined;
+    // first fix at page load, so a QR scan's gate fallback doesn't wait for tiles
+    let firstFix: GeolocationPosition | null = null;
+    let mapLoaded = false;
+    const trackIfOnCampus = () => {
+      if (mapLoaded && firstFix && inCampusBbox(firstFix.coords.latitude, firstFix.coords.longitude)) geolocateRef.current?.trigger();
+    };
+    // tracking would pull the camera off a shared place or route; the location button still starts it
+    // an embed never prompts for location unasked
+    if (!EMBED && !((sharedPlace || START_URL.searchParams.has("to")) && readSharedRoute(START_URL)?.from !== MY_LOCATION_LABEL)) {
+      if (!navigator.geolocation) fallBackToGate();
+      else
+        navigator.geolocation.getCurrentPosition(
+          (pos) => {
+            if (cancelled) return;
+            // use this fix now; tracking's first can be slow (cold GPS) or never come
+            onFix(pos); // off campus, the panel then says the user is outside
+            firstFix = pos;
+            trackIfOnCampus();
+          },
+          () => cancelled || fallBackToGate(), // denied/unavailable/timed out: the location button still lets the user retry
+          // ponytail: 15s covers an unanswered permission prompt; the fix itself still arrives via the button later
+          { enableHighAccuracy: true, timeout: QR_DIRECTIONS ? 15000 : Infinity },
+        );
+    }
+    // no WebGL, or the map library didn't load: search, directions and the steps need no map, and location comes straight from the browser
+    const withoutMap = (err: unknown) => {
+      console.warn("iitbmap: no map", err);
+      if (cancelled) return;
+      setMapProblem("The map can't be shown on this device. Search, directions and step-by-step still work.");
+      if (EMBED) return;
+      if (!navigator.geolocation) return fallBackToGate();
+      let fixed = false;
+      watch = navigator.geolocation.watchPosition(
+        (pos) => {
+          fixed = true;
+          onFix(pos);
+        },
+        // only before any fix: a gap in the signal mid-walk must not move the start to the gate
+        () => fixed || fallBackToGate(),
+        { enableHighAccuracy: true, timeout: 15000 },
+      );
+    };
     maplibreModule.then((mod) => {
       if (cancelled) return;
       // the UMD build arrives as the module's default export
@@ -743,7 +613,9 @@ export default function App() {
 
       const sharedCentroid = sharedPlace ? findPlaceCentroid(sharedPlace) : undefined;
       const phone = !EMBED && !window.matchMedia(WIDE_SCREEN).matches;
-      const map = new MapLibre.Map({
+      let map: maplibregl.Map;
+      try {
+        map = new MapLibre.Map({
         container: mapContainerRef.current,
         style,
         center: sharedCentroid ?? START_VIEW.center,
@@ -754,7 +626,13 @@ export default function App() {
         maxBounds: phone ? PHONE_MAX_BOUNDS : CAMPUS_MAX_BOUNDS,
         // in a host page, plain scroll and one-finger drag scroll the page
         cooperativeGestures: EMBED,
-      });
+        // options replace MapLibre's defaults, so compact and its own credit are restated
+        attributionControl: { compact: true, customAttribution: ['<a href="https://maplibre.org/">MapLibre</a>', `<a href="${REPO_URL}">Source on GitHub</a>`] },
+        });
+      } catch (err) {
+        withoutMap(err);
+        return;
+      }
       mapRef.current = map;
       removeMap = () => map.remove();
       // a phone on its side: the panel covers the left of the map
@@ -822,13 +700,8 @@ export default function App() {
         trackUserLocation: true,
       });
       map.addControl(geolocate, "bottom-right");
-      const onFix = (pos: GeolocationPosition) => {
-        // a fix that barely moved keeps the old state, so the app doesn't render per fix
-        const at: [number, number] = [pos.coords.longitude, pos.coords.latitude];
-        setMyLocation((old) => (old && haversineMeters(old, at) < 2 ? old : at));
-        // shown only when rough, so a good fix's wobble changes nothing
-        setAccuracy(pos.coords.accuracy > ROUGH_FIX_M ? Math.round(pos.coords.accuracy / 10) * 10 : 0);
-      };
+      // zoom without pinch or drag (WCAG 2.5.1, 2.5.7)
+      map.addControl(new MapLibre.NavigationControl({ showCompass: false }), "bottom-right");
       geolocate.on("geolocate", onFix);
       geolocate.on("outofmaxbounds", onFix); // a fix off the map: the panel offers the Main Gate as the start
       // MapLibre labels these markers without a role; it makes them once, on the first fix
@@ -839,13 +712,14 @@ export default function App() {
         map.getContainer().querySelector(".maplibregl-user-location-accuracy-circle")?.setAttribute("aria-hidden", "true");
       });
       geolocate.on("error", () => {
-        if (latestRef.current.fromValue.trim() === MY_LOCATION_LABEL) setError("Can't get your location. Allow location access, or type where you are in From.");
+        if (isMyLocation(latestRef.current.fromValue)) setError("Can't get your location. Allow location access, or type where you are in From.");
       });
       geolocateRef.current = geolocate;
       map.on("dragstart", foldOnPhone);
       // right-click, or a long press: iOS Safari fires no contextmenu
       const dropPin = (at: maplibregl.LngLat) => {
-        if (latestRef.current.editing || !inCampusBbox(at.lat, at.lng)) return;
+        // a shown route keeps its destination, as a tap does
+        if (latestRef.current.editing || latestRef.current.routeState.routes.length || !inCampusBbox(at.lat, at.lng)) return;
         navigator.vibrate?.(10);
         setToValue(encodeDigipin([at.lng, at.lat]));
       };
@@ -858,17 +732,8 @@ export default function App() {
       for (const type of ["touchend", "touchcancel", "movestart"] as const) map.on(type, () => clearTimeout(press));
       // Auto-track only on campus: off campus the camera would follow the user off the map.
       map.once("load", () => {
-        // tracking would pull the camera off a shared place or route; the location button still starts it
-        // an embed never prompts for location unasked
-        if (EMBED || ((sharedPlace || START_URL.searchParams.has("to")) && readSharedRoute(START_URL)?.from !== MY_LOCATION_LABEL)) return;
-        navigator.geolocation?.getCurrentPosition(
-          (pos) => {
-            if (inCampusBbox(pos.coords.latitude, pos.coords.longitude)) geolocate.trigger();
-            else onFix(pos); // the panel then says the user is outside
-          },
-          () => {}, // denied/unavailable: the control's button still lets the user retry
-          { enableHighAccuracy: true },
-        );
+        mapLoaded = true;
+        trackIfOnCampus();
       });
 
       // `setStyle()` replaces layers, so restore visibility/route on every load. A
@@ -882,27 +747,29 @@ export default function App() {
         setTerrainShown(map, current.terrain);
         setCampusTheme(map, current.dark); // the theme may have changed while the style loaded
         if (current.drawing) drawDraft(map, current.drawing);
-        if (current.fromValue.trim() && current.toValue.trim() && current.routeState.routes.length === 0) {
-          current.recomputeRoute();
-        } else if (current.routeState.routes.length > 0) {
+        // routes don't wait for the map: one found before it loaded is drawn here, with its markers and fit
+        if (current.routeState.routes.length > 0) {
           drawRouteLayer(map, current.routeState.routes, current.routeState.selectedIndex);
+          current.showRouteOnMap(map, current.routeState.routes, true);
         }
         if (current.roomFloor) drawRoomFloor(map, current.roomFloor, current.buildings3d, current.dark);
       });
       map.on("error", (e) => {
         // offline, unsaved tiles fail one by one; one message covers them
-        if (!navigator.onLine && "sourceId" in e) setError("You're offline, so parts of the map you haven't saved stay blank.");
+        // a plain note: a missing tile doesn't stop search or directions
+        if (!navigator.onLine && "sourceId" in e) setMapProblem("You're offline, so parts of the map you haven't saved stay blank.");
         else {
           console.warn("iitbmap: map error", e.error ?? e);
-          setError("Part of the map didn't load. Check your connection, then reload the page.");
+          setMapProblem("Part of the map didn't load. Search and directions still work. Reload the page to try again.");
         }
       });
 
       setMapReady(true);
-    });
+    }, withoutMap);
 
     return () => {
       cancelled = true;
+      if (watch !== undefined) navigator.geolocation.clearWatch(watch);
       removeMap();
       mapRef.current = null;
     };
@@ -995,22 +862,25 @@ export default function App() {
       setFromValue(MY_LOCATION_LABEL);
       return;
     }
-    if (!fromIsMe || !styleReadyRef.current || !routing) return; // a fix noted before the search can run would count as searched
+    if (!fromIsMe || !routing) return; // a fix noted before the search can run would count as searched
     const last = lastRoutedFixRef.current;
     const same = last?.to === toValue && last.profile === profile && last.room === shownRoom?.room;
     // on the shown route the banner follows the fix along it; a search starts once the fix leaves it
-    if (same && selectedRoute && routeProgress(selectedRoute, myLocation).off < OFF_ROUTE_M) return;
+    // a rough fix wanders off the path while the user is on it
+    if (same && selectedRoute && routeProgress(selectedRoute, myLocation).off < OFF_ROUTE_M + accuracy) return;
+    if (same && selectedRoute) setReroutes((n) => n + 1); // said with the new directions
     if (same && !selectedRoute && haversineMeters(last.at, myLocation) < 10) return; // no route from here; wait for a move
     lastRoutedFixRef.current = { at: myLocation, to: toValue, profile, room: shownRoom?.room };
     // leaving the chosen route is a new choice, so the shortest shows
     // only a link's own route index survives: a new place or profile starts from its shortest too
-    computeRoute(last ? 0 : routeState.selectedIndex, { pushUrl: false, fit: !hasRoute || !same });
+    // a reroute mid-walk leaves the panel as the user has it
+    computeRoute(last ? 0 : routeState.selectedIndex, { pushUrl: false, fit: !hasRoute || !same, fold: !same });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [directions, myLocation, fromValue, toValue, profile, routing, shownRoom?.room]);
 
   // a shown route always matches From, To and the profile; the GPS effect owns "my location"
   React.useEffect(() => {
-    if (!directions || !styleReadyRef.current) return;
+    if (!directions) return;
     if (!fromPlace || !toPlace) {
       if (hasRoute) clearRoute();
       return;
@@ -1018,13 +888,13 @@ export default function App() {
     if (fromIsMe) return;
     lastRoutedFixRef.current = null; // back on my location, the route from this place is stale
     // typing "Hostel 1" on the way to "Hostel 12" would route and push history per exact match
+    // a URL that names this route (back/forward, an opened link) routes at once
+    const shared = readSharedRoute(new URL(window.location.href));
+    const restored = shared?.from === fromValue.trim() && shared.to === toValue.trim() && shared.profile === profile;
     const timer = setTimeout(() => {
-      // back/forward: the URL already names this route and index
-      const shared = readSharedRoute(new URL(window.location.href));
-      const restored = shared?.from === fromValue.trim() && shared.to === toValue.trim() && shared.profile === profile;
       if (restored) computeRoute(shared.routeIndex, { pushUrl: false, fit: true });
       else computeRoute(0, { pushUrl: true, fit: true });
-    }, 300);
+    }, restored ? 0 : 300);
     return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [directions, profile, fromValue, toValue, routing, shownRoom?.room]);
@@ -1046,18 +916,17 @@ export default function App() {
 
   // Service worker registration, production only (avoids fighting Vite's dev HMR).
   React.useEffect(() => {
-    if (!EMBED && !import.meta.env.DEV && "serviceWorker" in navigator) {
-      navigator.serviceWorker.register(`${import.meta.env.BASE_URL}sw.js`);
-    }
+    if (EMBED || import.meta.env.DEV || !("serviceWorker" in navigator)) return;
+    // its install saves the whole app (sw.js), so it registers once the page has loaded and gone idle
+    const register = () => whenIdle(() => navigator.serviceWorker.register(`${import.meta.env.BASE_URL}sw.js`));
+    if (document.readyState === "complete") register();
+    else addEventListener("load", register, { once: true });
   }, []);
 
   // drives the Install suggestion and Settings entry; Chromium's own install banner still shows
   const [installPrompt, setInstallPrompt] = React.useState<InstallPromptEvent | null>(null);
-  const [installDismissed, setInstallDismissed] = React.useState(readInstallDismissed);
-  const dismissInstall = () => {
-    setInstallDismissed(true);
-    writeInstallDismissed();
-  };
+  const [installDismissed, setInstallDismissed] = useStoredFlag("iitbmap-install-dismissed", false);
+  const dismissInstall = () => setInstallDismissed(true);
   const canInstall = !!installPrompt || !!INSTALL_HINT;
   const promptInstall = () => installPrompt?.prompt().then(() => setInstallPrompt(null));
   React.useEffect(() => {
@@ -1128,7 +997,7 @@ export default function App() {
   }, [caption]);
   // Bridges into MapLibre's persistent `style.load` listener, which is registered once
   // and would otherwise only ever see the state from the render it was created in.
-  const latest = { fromValue, toValue, routeState, shown, buildings3d, terrain, recomputeRoute, pickRoute, dark, editing, drawing, pinLabel, addBuilding, moveFood, roomFloor };
+  const latest = { fromValue, routeState, showRouteOnMap, shown, buildings3d, terrain, pickRoute, dark, editing, drawing, pinLabel, addBuilding, moveFood, roomFloor };
   const latestRef = React.useRef(latest);
   latestRef.current = latest;
   React.useEffect(() => {
@@ -1145,66 +1014,76 @@ export default function App() {
   const isSaved = !!toName && places.saved.includes(toName);
   const quickPlaces = [...new Set([...places.saved, ...places.recent])].filter((n) => findPlace(n)).slice(0, 6);
 
-  // live guidance: the fix's place along the shown route picks the next turn
-  const guiding = directions && fromIsMe && myLocation && selectedRoute ? routeProgress(selectedRoute, myLocation) : null;
-  const turn = guiding ? nextTurn(steps, guiding.along) : null;
-  // arrival is the end of the road; the back of a large building is near its centre too
-  const lastLeg = selectedRoute ? haversineMeters(selectedRoute.coordinates.at(-2)!, selectedRoute.coordinates.at(-1)!) : 0;
-  const arrived = !!guiding && selectedRoute.distanceMeters - lastLeg - guiding.along < ARRIVE_M;
-  // "You've arrived at Hostel 13, 60 m off the road": the walk from the road still shows
-  const arrivedText = steps.length ? steps[steps.length - 1].text.replace(/^Arrive/, "You've arrived") : "";
+  // live guidance: what to say, and when; settings for it are kept on the device
+  const [announceTurns, setAnnounceTurns] = useStoredFlag("iitbmap-announce-turns", true);
+  const [voice, setVoice] = useStoredFlag("iitbmap-voice", false);
+  const [reroutes, setReroutes] = React.useState(0);
+  const { progress: guiding, turn, arrived, arrivedText, cue } = useGuidance({
+    route: selectedRoute,
+    steps,
+    live: directions && fromIsMe,
+    at: myLocation,
+    accuracy,
+    destination,
+    profile,
+    reroutes,
+    voice,
+  });
   const offCampus = directions && fromIsMe && !!myLocation && !inCampusBbox(myLocation[1], myLocation[0]);
-  const vias = React.useMemo(() => viaLabels(routeState.routes), [routeState.routes]);
-  React.useEffect(() => {
-    if (arrived) navigator.vibrate?.([100, 50, 100]);
-  }, [arrived]);
 
-  const [offline, setOffline] = React.useState<{ phase: "idle" | "saving" | "saved" | "failed"; text: string }>({ phase: "idle", text: "" });
-  const saveForOffline = async () => {
+  // a fresh role=status node is often not read, so one region; a new key rereads the same words
+  const announcement = spokenStatus({
+    guiding: !!guiding,
+    cue,
+    announceTurns,
+    voice,
+    offCampus,
+    gate: GATE,
+    locating: mode === "locating" && !error,
+    geoDenied,
+    routeSummary:
+      hasRoute && (mode === "route" || mode === "route-folded") && selectedRoute
+        ? `${showGateNote ? `${gateNoteText(GATE)} ` : ""}${routeState.routes.length === 1 ? "1 route" : `${routeState.routes.length} routes`} ${routeState.between}. Route ${routeState.selectedIndex + 1}: ${formatRouteInfo(selectedRoute, profile)}`
+        : null,
+    placeSpoken: mode === "place" || mode === "place-folded" ? placeSpoken : null,
+  });
+  // after "Link copied" clears, what it covered isn't news: silent until the announcement changes
+  const mutedKey = React.useRef("");
+  if (linkCopied) mutedKey.current = announcement.key;
+  else if (announcement.key !== mutedKey.current) mutedKey.current = "";
+  const vias = React.useMemo(() => viaLabels(routeState.routes), [routeState.routes]);
+  const { offline, saveForOffline } = useOfflineSave(mapRef, mapReady && !EMBED);
+
+  // on a phone a tall panel covers the zoom and locate buttons; hidden then, so focus doesn't land on them unseen (WCAG 2.4.11)
+  React.useEffect(() => {
+    const panel = panelRef.current;
     const map = mapRef.current;
-    if (!map) return;
-    // what the live style fetches: its tile source, and the glyphs of every font stack it uses
-    const style = map.getStyle();
-    const source = style.sources[CAMPUS_SOURCE_ID] as maplibregl.VectorSourceSpecification;
-    const tileUrl = source.tiles![0];
-    const stacks = new Set(
-      style.layers.flatMap((l) => {
-        const font = l.type === "symbol" ? l.layout?.["text-font"] : undefined;
-        return Array.isArray(font) && font.every((f) => typeof f === "string") ? [font.join(",")] : [];
-      }),
-    );
-    const bounds = map.getMaxBounds()!;
-    const urls = [
-      ...tilesIn([bounds.getSouthWest().toArray(), bounds.getNorthEast().toArray()], source.minzoom ?? MIN_ZOOM, source.maxzoom ?? MAX_ZOOM).map(
-        ([z, x, y]) => tileUrl.replace("{z}", String(z)).replace("{x}", String(x)).replace("{y}", String(y)),
-      ),
-      ...[...stacks].flatMap((stack) => GLYPH_RANGES.map((range) => style.glyphs!.replace("{fontstack}", stack).replace("{range}", range))),
-    ];
-    if (!navigator.onLine) {
-      setOffline({ phase: "failed", text: "You're offline. Connect to the internet to save the map." });
-      return;
-    }
-    setOffline({ phase: "saving", text: "Saving…" });
-    try {
-      await saveOffline(urls, (done, total) => {
-        const text = `Saving… ${Math.round((done / total) * 100)}%`;
-        // same percent, same state: no render per tile
-        setOffline((s) => (s.text === text ? s : { phase: "saving", text }));
-      });
-      setOffline({ phase: "saved", text: "Saved. The map now works without a connection." });
-    } catch (err) {
-      setOffline({ phase: "failed", text: err instanceof DOMException && err.name === "QuotaExceededError" ? "This device is out of storage space." : toErrorMessage(err) });
-    }
+    if (!mapReady || !panel || !map) return;
+    const check = () => {
+      const p = panel.getBoundingClientRect();
+      for (const group of Array.from(map.getContainer().querySelectorAll<HTMLElement>(".maplibregl-ctrl-bottom-right .maplibregl-ctrl-group"))) {
+        const g = group.getBoundingClientRect();
+        group.toggleAttribute("data-covered", g.left < p.right && p.left < g.right && g.top < p.bottom && p.top < g.bottom);
+      }
+    };
+    const observer = new ResizeObserver(check);
+    observer.observe(panel);
+    observer.observe(map.getContainer());
+    return () => observer.disconnect();
+  }, [mapReady]);
+
+  const unfold = () => {
+    setCollapsed(false);
+    focusField("panelTitle");
   };
 
-  // "/" focuses search
+  // Ctrl/Cmd+K focuses search; a bare "/" would be a single-key shortcut (WCAG 2.1.4)
   React.useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      const typing = e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement;
-      if (e.key !== "/" || typing || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.key.toLowerCase() !== "k" || !(e.metaKey || e.ctrlKey) || e.altKey) return;
       e.preventDefault();
       setCollapsed(false);
-      requestAnimationFrame(() => document.getElementById("toInput")?.focus());
+      focusField("toInput");
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -1213,11 +1092,18 @@ export default function App() {
   function useMyLocation() {
     setError("");
     setFromValue(MY_LOCATION_LABEL);
+    askForCompass(); // iOS asks only from a tap; with a compass, guidance can say "to your left"
     // an off-campus fix came without tracking; ask again in case the user has since come in
-    if (!myLocation || !inCampusBbox(myLocation[1], myLocation[0])) geolocateRef.current?.trigger();
+    if (myLocation && inCampusBbox(myLocation[1], myLocation[0])) return;
+    if (geolocateRef.current) geolocateRef.current.trigger();
+    // no map, so no location control: ask the browser itself
+    else navigator.geolocation?.getCurrentPosition(onFix, () => setError("Your location isn't available. Allow location for this site, or type where you are in From."), {
+      enableHighAccuracy: true,
+      timeout: 15000,
+    });
   }
 
-  const mapEl = <main id="map" ref={mapContainerRef} aria-label="Campus map" />;
+  const mapEl = <section id="map" ref={mapContainerRef} aria-label="Campus map" />;
   if (EMBED)
     return (
       <>
@@ -1230,6 +1116,7 @@ export default function App() {
         >
           <img src={`${import.meta.env.BASE_URL}iitb-logo.svg`} alt="" className="size-6 rounded bg-white p-0.5" />
           Open IIT Bombay Campus Map
+          {NEW_TAB}
         </a>
         {mapEl}
       </>
@@ -1239,14 +1126,20 @@ export default function App() {
     <>
       <Card
         ref={panelRef}
-        role="region"
+        role="main"
         aria-label="Search and directions"
+        // see lastFocused: focus that vanishes with its control comes back to the panel
+        onFocus={(e) => (lastFocused.current = e.target)}
+        onBlur={(e) => {
+          if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) lastFocused.current = null;
+        }}
         data-mode={mode}
         className="absolute z-10 w-[min(320px,calc(100vw-24px))] max-sm:w-[calc(100vw-24px)] gap-0 overflow-y-auto rounded-lg p-3 shadow-[var(--float-shadow)]"
         style={{
           top: "max(12px, env(safe-area-inset-top))",
           left: "max(12px, env(safe-area-inset-left))",
-          maxHeight: "calc(100dvh - max(24px, env(safe-area-inset-top) + env(safe-area-inset-bottom) + 24px))",
+          // --list-button-room: below 640px the list button floats at the bottom, and must not cover the panel's end
+          maxHeight: "calc(100dvh - max(24px, env(safe-area-inset-top) + env(safe-area-inset-bottom) + 24px) - var(--list-button-room))",
         }}
       >
         <CardContent className="flex flex-col gap-3 p-0">
@@ -1255,8 +1148,10 @@ export default function App() {
           {!isFolded(mode) && (
             <div className="flex flex-wrap items-center gap-2">
               {/* blue on transparent; the white backing keeps it legible in dark mode */}
-              <img src={`${import.meta.env.BASE_URL}iitb-logo.svg`} alt="IIT Bombay logo" className="size-9 shrink-0 rounded-md bg-white p-0.5" />
-              <h1 className="flex-1 text-sm font-semibold leading-tight">IIT&nbsp;Bombay Campus&nbsp;Map</h1>
+              {/* the heading beside it names it */}
+              <img src={`${import.meta.env.BASE_URL}iitb-logo.svg`} alt="" className="size-9 shrink-0 rounded-md bg-white p-0.5" />
+              {/* unfolding lands here so a phone's keyboard stays down */}
+              <h1 id="panelTitle" tabIndex={-1} className="flex-1 text-sm font-semibold leading-tight outline-hidden">IIT&nbsp;Bombay Campus&nbsp;Map</h1>
               <Button variant="ghost" size="sm" asChild>
                 <a href={`${import.meta.env.BASE_URL}reach/${toName ? `?for=${encodeURIComponent(toName)}` : ""}`}>
                   <TrainFront className="size-4" />
@@ -1287,29 +1182,38 @@ export default function App() {
                 {arrived ? arrivedText : turnLine(turn!)}
               </span>
               {!arrived && turn!.then && <span className="block text-xs font-normal">Then {turn!.then.text[0].toLowerCase() + turn!.then.text.slice(1)}</span>}
-              {accuracy > ROUGH_FIX_M && <span className="block text-xs font-normal">GPS is rough here (±{Math.round(accuracy)} m)</span>}
+              {accuracy > ROUGH_FIX_M && <span className="block text-xs font-normal">GPS is rough here (±{accuracy} m)</span>}
             </p>
           )}
-          {/* announces turns; distance updates stay silent */}
-          <p role="status" className="sr-only">
-            {guiding ? (arrived ? arrivedText : turn?.step.text) : ""}
+          {/* always mounted: a freshly inserted role=status is often not read */}
+          <p id="announcer" role="status" className="sr-only">
+            {linkCopied ? "Link copied" : announcement.key === mutedKey.current ? "" : <span key={announcement.key}>{announcement.text}</span>}
           </p>
+          {/* with large text the button drops below the line */}
           {mode === "place-folded" && (
-            <div className="flex items-center gap-2">
-              <FoldedLine className="min-w-0 flex-1" title={pickedPlace} subtitle={shownRoom ? roomTitle(shownRoom) : undefined} label="Show search and options" onClick={() => setCollapsed(false)} />
+            <div className="flex flex-wrap items-center gap-2">
+              <FoldedLine className="min-w-0 flex-1 basis-[11em]" title={pickedPlace} subtitle={shownRoom ? roomTitle(shownRoom) : undefined} label="Show search and options" onClick={unfold} />
               <Button size="icon" title="Directions" aria-label="Directions" onClick={openDirections}>
                 <Navigation className="size-4" />
               </Button>
             </div>
           )}
           {mode === "route-folded" && selectedRoute && (
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <FoldedLine
-                className="min-w-0 flex-1"
-                title={`${fromIsMe ? "Your location" : fromValue.trim()} → ${toValue.trim()}`}
+                className="min-w-0 flex-1 basis-[11em]"
+                title={
+                  <>
+                    {fromIsMe ? "Your location" : fromValue.trim()}
+                    {/* "rightwards arrow" when read */}
+                    <span aria-hidden="true"> → </span>
+                    <span className="sr-only"> to </span>
+                    {toValue.trim()}
+                  </>
+                }
                 subtitle={`${formatRouteInfo(selectedRoute, profile)}${hasChoice ? ` · route ${routeState.selectedIndex + 1} of ${routeState.routes.length}` : ""}`}
                 label="Edit route"
-                onClick={() => setCollapsed(false)}
+                onClick={unfold}
               />
               <Button variant="outline" size="icon" title={otherProfile.label} aria-label={otherProfile.label} onClick={() => setProfile(otherProfile.profile)}>
                 <otherProfile.Icon className="size-4" />
@@ -1324,6 +1228,7 @@ export default function App() {
                 onValueChange={setFromValue}
                 buildingNames={PLACE_NAMES}
                 placeholder="From (building, DIGIPIN, my location)"
+                label="From"
                 className="min-w-[10ch] flex-1"
               />
               {/* To accepts only places */}
@@ -1362,6 +1267,7 @@ export default function App() {
                   buildingNames={PLACE_NAMES}
                   extra={roomSuggestions}
                   placeholder={directions ? "To (building, room or DIGIPIN)" : "Search buildings or rooms"}
+                  label={directions ? "To" : "Search buildings or rooms"}
                   className="min-w-[10ch] flex-1"
                 />
                 {toName && (
@@ -1379,10 +1285,16 @@ export default function App() {
                 <Button
                   variant="ghost"
                   size="icon"
+                  id="settingsToggle"
                   title="Settings"
                   aria-label="Settings"
                   aria-expanded={settingsOpen}
-                  onClick={() => setSettingsOpen((o) => !o)}
+                  aria-controls="settings"
+                  onClick={() => {
+                    // the settings open at the panel's end, far from this button; take focus there
+                    if (!settingsOpen) focusField("settingsTitle");
+                    setSettingsOpen((o) => !o);
+                  }}
                 >
                   <Settings className="size-4" />
                 </Button>
@@ -1392,7 +1304,7 @@ export default function App() {
                 <ul aria-label="Saved and recent places" className="flex flex-wrap gap-1.5 compact:snap-x compact:flex-nowrap compact:overflow-x-auto compact:pr-8 compact:[scrollbar-width:none] compact:[mask-image:linear-gradient(to_right,black_calc(100%-2rem),transparent)]">
                   {quickPlaces.map((name) => (
                     <li key={name} className="max-w-full compact:max-w-[70%] compact:shrink-0 compact:snap-start">
-                      <Button variant="outline" size="sm" className="max-w-full" onClick={() => setToValue(name)}>
+                      <Button variant="outline" size="sm" className="max-w-full" title={name} onClick={() => setToValue(name)}>
                         {places.saved.includes(name) ? <Star className="size-3.5 fill-current" aria-label="Saved" /> : <Clock className="size-3.5" aria-label="Recent" />}
                         <span className="truncate">{name}</span>
                       </Button>
@@ -1418,21 +1330,23 @@ export default function App() {
                         href={BOOKING_URL}
                         target="_blank"
                         rel="noopener"
-                        className="rounded-sm font-normal underline underline-offset-4 outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        className={cn(LINK, "font-normal")}
                       >
                         Book this room
+                        {NEW_TAB}
                       </a>
                     </>
                   )}
                 </p>
               )}
+              {foodPlace && <FoodDetails p={foodPlace} />}
               {!decodeDigipin(toValue) && <DigipinHint label="To" place={toPlace} />}
               {roomGroups.length > 0 && <RoomList key={toName} groups={roomGroups} selected={shownRoom} onPick={setRoom} />}
               {directions && (
                 <>
                   {fromIsMe && <DigipinHint label="You" place={myLocation} />}
                   <div className="flex items-center gap-2">
-                    <ToggleGroup type="single" value={profile} onValueChange={(v) => v && setProfile(v as RoutingProfile)} className="flex-1">
+                    <ToggleGroup type="single" aria-label="Travel mode" value={profile} onValueChange={(v) => v && setProfile(v as RoutingProfile)} className="flex-1">
                       <ToggleGroupItem value="walk" className="flex-1">
                         <Footprints className="size-4" aria-hidden />
                         Walk
@@ -1485,17 +1399,19 @@ export default function App() {
               <Input id="shareLink" readOnly value={manualLink} autoFocus onFocus={(e) => e.currentTarget.select()} />
             </div>
           )}
+          {showGateNote && <p className="px-1 text-sm">{gateNoteText(GATE)}</p>}
+          {mapProblem && <p className="px-1 text-sm text-muted-foreground">{mapProblem}</p>}
           {offCampus && (
-            <div role="status" className="flex flex-col items-start gap-2 px-1 text-sm">
+            <div className="flex flex-col items-start gap-2 px-1 text-sm">
               <p>You're outside IIT Bombay. Directions cover the campus, from a gate inwards.</p>
-              <Button variant="outline" size="sm" className="pointer-coarse:min-h-11" onClick={() => setFromValue(GATE)}>
+              <Button variant="outline" size="sm" onClick={() => setFromValue(GATE)}>
                 Start from {GATE}
               </Button>
             </div>
           )}
           {mode === "locating" && !error && (
-            <p role="status" className="px-1 text-sm text-muted-foreground">
-              {geoDenied ? "Location access is off. Allow it for this site, or type where you are in From." : "Finding your location…"}
+            <p className="px-1 text-sm text-muted-foreground">
+              {geoDenied ? GEO_DENIED : "Finding your location…"}
             </p>
           )}
           {error && (
@@ -1503,10 +1419,22 @@ export default function App() {
               <AlertDescription>{error}</AlertDescription>
             </Alert>
           )}
+          {routingFailed && directions && (
+            <Alert variant="destructive">
+              <AlertDescription className="flex flex-col items-start gap-2">
+                Directions didn't load. Check your connection, then reload the page.
+                {/* a failed import() stays failed for the page's life; only a reload fetches it again */}
+                <Button variant="outline" onClick={() => window.location.reload()}>
+                  Reload
+                </Button>
+              </AlertDescription>
+            </Alert>
+          )}
 
           {mode === "route" && (
             <ToggleGroup
               type="single"
+              aria-label="Route options"
               orientation="vertical"
               value={String(routeState.selectedIndex)}
               onValueChange={(v) => {
@@ -1517,7 +1445,7 @@ export default function App() {
               }}
             >
               {routeState.routes.map((route, i) => (
-                <ToggleGroupItem key={i} value={String(i)} className="h-auto min-h-9 flex-col items-start gap-0 py-1 text-left pointer-coarse:min-h-11">
+                <ToggleGroupItem key={i} value={String(i)} className="h-auto flex-col items-start gap-0 py-1 text-left">
                   <span>{formatRouteInfo(route, profile)}</span>
                   {vias[i] && <span className="text-xs font-normal opacity-80">{vias[i]}</span>}
                 </ToggleGroupItem>
@@ -1527,17 +1455,16 @@ export default function App() {
 
           {steps.length > 0 && (
             <details className="text-sm">
-              <summary className="cursor-pointer text-muted-foreground pointer-coarse:py-3">Step-by-step</summary>
+              <summary className="cursor-pointer text-muted-foreground py-3">Step-by-step</summary>
               <ol className="mt-1 flex max-h-64 flex-col overflow-y-auto">
                 {steps.map((step, i) => (
                   <li key={i}>
                     <button
                       type="button"
-                      className="flex w-full justify-between gap-2 rounded px-1 py-1 text-left hover:bg-accent pointer-coarse:min-h-11"
-                      onClick={(e) => {
-                        // on a phone the open list covers the map: close it, then aim below the panel
+                      className="flex w-full justify-between gap-2 rounded px-1 py-1 text-left hover:bg-accent min-h-11"
+                      onClick={() => {
+                        // stays open, as closing it drops a screen reader's focus; aim below the panel
                         const wide = window.matchMedia(WIDE_SCREEN).matches;
-                        if (!wide) e.currentTarget.closest("details")?.removeAttribute("open");
                         const below = wide ? 0 : (panelRef.current?.getBoundingClientRect().bottom ?? 0);
                         mapRef.current?.flyTo({ center: step.at, zoom: Math.max(mapRef.current.getZoom(), 17), offset: [0, below / 2] });
                       }}
@@ -1554,8 +1481,9 @@ export default function App() {
           )}
 
           {mode === "route" && (
-            <a href={issueLink()} target="_blank" rel="noopener" className="self-start rounded-sm px-1 text-sm text-muted-foreground underline underline-offset-4 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:py-3">
-              Route wrong? Report it
+            <a href={issueLink()} target="_blank" rel="noopener" className="self-start rounded-sm px-1 text-sm text-muted-foreground underline underline-offset-4 outline-hidden hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring py-3">
+              Report a wrong route
+              {NEW_TAB}
             </a>
           )}
 
@@ -1581,9 +1509,32 @@ export default function App() {
             />
           )}
 
-          {settingsOpen && (
-            <>
+          {settingsOpen && !compact && (
+            <section id="settings" aria-labelledby="settingsTitle" className="flex flex-col gap-3">
               <Separator />
+              <h2 id="settingsTitle" tabIndex={-1} className="text-sm font-semibold outline-hidden">
+                Settings
+              </h2>
+              <div className="flex items-center gap-2">
+                <Checkbox id="announceTurns" checked={announceTurns} onCheckedChange={(v) => setAnnounceTurns(v === true)} />
+                <Label htmlFor="announceTurns" className="min-h-11 flex-1">
+                  Announce turns to screen readers while walking
+                </Label>
+              </div>
+              <div className="flex items-center gap-2">
+                <Checkbox
+                  id="voice"
+                  checked={voice}
+                  onCheckedChange={(v) => {
+                    setVoice(v === true);
+                    // said from the tap: iOS lets a page speak only once a tap has started speech
+                    if (v === true) speak("Turns will be spoken aloud.");
+                  }}
+                />
+                <Label htmlFor="voice" className="min-h-11 flex-1">
+                  Speak turns aloud in the phone's voice, instead of through the screen reader
+                </Label>
+              </div>
               <div className="flex flex-col gap-1">
                 <Label id="theme-label" className="text-xs text-muted-foreground">
                   Theme
@@ -1640,7 +1591,7 @@ export default function App() {
                     map.easeTo(next ? { pitch: PITCH_3D } : { pitch: 0, bearing: 0 });
                   }}
                 />
-                <Label htmlFor="buildings3d" className="flex-1 pointer-coarse:min-h-11">
+                <Label htmlFor="buildings3d" className="flex-1 min-h-11">
                   3D buildings
                 </Label>
               </div>
@@ -1656,7 +1607,7 @@ export default function App() {
                     if (map && styleReadyRef.current) setTerrainShown(map, next);
                   }}
                 />
-                <Label htmlFor="terrain" className="flex-1 flex-col items-start gap-0 pointer-coarse:min-h-11 pointer-coarse:justify-center">
+                <Label htmlFor="terrain" className="flex-1 flex-col items-start gap-0 min-h-11 justify-center">
                   Terrain
                   <span id="terrain-note" className="text-xs font-normal text-muted-foreground">
                     Hills north of the hostels in 3D; heights above sea level
@@ -1669,11 +1620,17 @@ export default function App() {
                     <CloudDownload className="size-4" />
                     Save map for offline use
                   </Button>
-                  {offline.text && (
-                    <p role="status" className="text-xs text-muted-foreground" data-phase={offline.phase}>
-                      {offline.text}
-                    </p>
-                  )}
+                  {/* always mounted so it's announced; progress percentages are shown, not read */}
+                  <p role="status" className="text-xs text-muted-foreground empty:hidden" data-phase={offline.phase}>
+                    {offline.phase === "saving" ? (
+                      <>
+                        <span aria-hidden="true">{offline.text}</span>
+                        <span className="sr-only">Saving map for offline use</span>
+                      </>
+                    ) : (
+                      offline.text
+                    )}
+                  </p>
                 </div>
               )}
               {installPrompt && (
@@ -1698,6 +1655,14 @@ export default function App() {
                 <a href={issueLink()} target="_blank" rel="noopener">
                   <Flag className="size-4" />
                   Report an issue
+                  {NEW_TAB}
+                </a>
+              </Button>
+              <Button variant="outline" size="wrap" asChild>
+                <a href={REPO_URL} target="_blank" rel="noopener">
+                  <Code className="size-4" />
+                  Source code on GitHub
+                  {NEW_TAB}
                 </a>
               </Button>
               {EDIT_ENABLED && (
@@ -1710,7 +1675,7 @@ export default function App() {
                       setDrawing(null);
                     }}
                   />
-                  <Label htmlFor="editMode" className="flex-1 pointer-coarse:min-h-11">
+                  <Label htmlFor="editMode" className="flex-1 min-h-11">
                     Edit mode
                   </Label>
                 </div>
@@ -1723,7 +1688,17 @@ export default function App() {
                   <Button onClick={applyStyleOverrides}>Apply</Button>
                 </>
               )}
-            </>
+              <Button
+                variant="outline"
+                className="self-start"
+                onClick={() => {
+                  setSettingsOpen(false);
+                  focusField("settingsToggle");
+                }}
+              >
+                Close settings
+              </Button>
+            </section>
           )}
         </CardContent>
       </Card>

@@ -110,7 +110,7 @@ export const BuildingList = React.memo(function BuildingList({
       <Button
         ref={openRef}
         variant="outline"
-        className="absolute z-10 h-11 rounded-full bg-card px-4 shadow-[var(--float-shadow)] sm:h-9 sm:rounded-md pointer-coarse:h-11"
+        className="absolute z-10 h-11 rounded-full bg-card px-4 shadow-[var(--float-shadow)] sm:rounded-md"
         style={
           wide
             ? { top: "max(12px, env(safe-area-inset-top))", right: "max(12px, env(safe-area-inset-right))" }
@@ -128,6 +128,7 @@ export const BuildingList = React.memo(function BuildingList({
 
   return (
     <>
+      {/* a scrim dims the map the same in both themes */}
       {!wide && <div className="fixed inset-0 z-20 bg-black/30" aria-hidden onClick={close} />}
       <section
         id="building-list"
@@ -159,7 +160,7 @@ export const BuildingList = React.memo(function BuildingList({
             ref={closeRef}
             variant="ghost"
             size="icon"
-            className="sm:size-8 pointer-coarse:size-11"
+            className="size-11"
             aria-label={`Close ${noun} list`}
             aria-expanded
             aria-controls="building-list"
@@ -177,7 +178,7 @@ export const BuildingList = React.memo(function BuildingList({
             placeholder={`Filter ${noun}`}
             aria-label={`Filter ${noun}`}
             aria-controls="building-list"
-            className="h-9 pointer-coarse:h-11"
+            className="h-11"
           />
         </div>
         <div
@@ -188,7 +189,7 @@ export const BuildingList = React.memo(function BuildingList({
           {shown.map((g) => (
             // groups start collapsed unless expanded; a search opens them so hits show
             <details key={g.id} open={expanded || query.trim() !== ""} className="group">
-              <summary className="sticky top-0 z-[1] flex min-h-11 cursor-pointer list-none items-center gap-2 bg-card px-4 text-xs font-semibold uppercase tracking-wider text-muted-foreground select-none sm:min-h-9 pointer-coarse:min-h-11 [&::-webkit-details-marker]:hidden">
+              <summary className="sticky top-0 z-[1] flex min-h-11 cursor-pointer list-none items-center gap-2 bg-card px-4 text-xs font-semibold uppercase tracking-wider text-muted-foreground select-none [&::-webkit-details-marker]:hidden">
                 <ChevronRight className="size-3.5 transition-transform group-open:rotate-90 motion-reduce:transition-none" />
                 <span className="size-2.5 rounded-[3px]" style={{ background: (colors as Partial<Record<string, string>>)[g.id] }} aria-hidden />
                 {g.label}
@@ -206,7 +207,7 @@ export const BuildingList = React.memo(function BuildingList({
                         onClick={() => pick(name)}
                         aria-current={name === selected ? "true" : undefined}
                         className={cn(
-                          "flex min-h-11 w-full flex-wrap items-center gap-x-3 rounded-md px-2 py-1.5 text-left text-sm outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring sm:min-h-8 pointer-coarse:min-h-11",
+                          "flex min-h-11 w-full flex-wrap items-center gap-x-3 rounded-md px-2 py-1.5 text-left text-sm outline-hidden hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring",
                           name === selected && "bg-accent font-medium",
                         )}
                       >

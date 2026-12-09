@@ -30,7 +30,7 @@
 
 :root {
   /* sage neutrals biased toward the campus greens; ink as primary, brick for focus */
-  /* muted text holds 7:1 (AAA); --input holds 3.9:1 on every panel, for field edges in sunlight */
+  /* muted text holds 7:1 (AAA), on the hover --accent too; --input holds 3.9:1 on every panel, for field edges in sunlight */
   --background: #fbfcf8;
   --foreground: #1d2620;
   --card: #fbfcf8;
@@ -67,7 +67,7 @@
   --secondary: #242d26;
   --secondary-foreground: #e3e9e0;
   --muted: #242d26;
-  --muted-foreground: #b3bfb5;
+  --muted-foreground: #bec9c0;
   --accent: #263a29;
   --accent-foreground: #e3e9e0;
   --destructive: #ff9a82;
@@ -133,22 +133,6 @@ body,
 #map {
   position: absolute;
   inset: 0;
-}
-
-@keyframes popover-in {
-  from {
-    opacity: 0;
-    transform: translateY(-4px) scale(0.98);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
-}
-@media (prefers-reduced-motion: no-preference) {
-  .animate-popover-in {
-    animation: popover-in 120ms ease-out;
-  }
 }
 
 @keyframes collapsible-down {
@@ -295,20 +279,48 @@ body,
   background: var(--marker-fill);
 }
 
-@media (pointer: coarse) {
-  /* 44px touch area around the 24px attribution toggle */
-  .maplibregl-ctrl-attrib-button::after {
-    content: "";
-    position: absolute;
-    inset: -10px;
-  }
-  .maplibregl-ctrl-group button {
-    width: 44px;
-    height: 44px;
+/* 44px targets on every pointer (WCAG 2.5.5, AAA) */
+.maplibregl-ctrl-attrib-button {
+  width: 44px;
+  height: 44px;
+  background-position: center;
+  background-repeat: no-repeat; /* or the 24px icon tiles across the larger button */
+}
+/* MapLibre's compact credits box is 20px tall; sized to the 44px button, which would hang past the screen's edge */
+.maplibregl-ctrl-attrib.maplibregl-compact {
+  min-height: 44px;
+  padding-right: 44px;
+  border-radius: 22px;
+}
+/* open: the text centred beside the button, and clear of the Buildings button at the bottom-left (WCAG 2.4.11) */
+.maplibregl-ctrl-attrib.maplibregl-compact-show {
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
+  max-width: calc(100vw - 150px);
+  padding-left: 12px;
+}
+.maplibregl-ctrl-group button {
+  width: 44px;
+  height: 44px;
+}
+
+/* matches WIDE_SCREEN; the panel stops above the floating list button (WCAG 2.4.11) */
+:root {
+  --list-button-room: 0px;
+}
+@media (max-width: 639px) {
+  :root {
+    --list-button-room: 64px;
   }
 }
 
 /* the page draws under notches and the home indicator (viewport-fit=cover) */
 .maplibregl-ctrl-bottom-right {
   padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) 0;
+}
+
+/* under the open panel on a phone (App.tsx sets it): out of sight, so out of the Tab order too */
+.maplibregl-ctrl-group[data-covered] {
+  visibility: hidden;
 }

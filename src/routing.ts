@@ -1,5 +1,5 @@
 import graphs from "./campus-routing.json";
-import { haversineMeters } from "./geo";
+import { COMPASS, bearing, haversineMeters } from "./geo";
 
 export type RoutingProfile = "walk" | "drive";
 
@@ -298,16 +298,10 @@ export interface RouteStep {
   distanceMeters: number;
   /** Where the step starts, [lng, lat]. */
   at: [number, number];
+  /** The first step's heading, degrees clockwise from north, for turning "Head east" toward a phone's compass. */
+  bearing?: number;
 }
 
-function bearing(a: [number, number], b: [number, number]): number {
-  const [lng1, lat1, lng2, lat2] = [a[0], a[1], b[0], b[1]].map((d) => (d * Math.PI) / 180);
-  const y = Math.sin(lng2 - lng1) * Math.cos(lat2);
-  const x = Math.cos(lat1) * Math.sin(lat2) - Math.sin(lat1) * Math.cos(lat2) * Math.cos(lng2 - lng1);
-  return ((Math.atan2(y, x) * 180) / Math.PI + 360) % 360;
-}
-
-const COMPASS = ["north", "northeast", "east", "southeast", "south", "southwest", "west", "northwest"];
 /** Smallest announced bend, in degrees. */
 const STRAIGHT_DEG = 30;
 /** How far along the route to look either side of a junction for its heading, in metres. */
@@ -351,7 +345,7 @@ export function routeSteps(route: Route, destination?: string): RouteStep[] {
   const first = route.junctions[0];
   const b0 = bearing(pts[first], reach(first, 1, Math.min(LOOK_M, along[route.junctions[1] ?? pts.length - 1] - along[first]) || LOOK_M));
   const steps: RouteStep[] = [
-    { text: `Head ${COMPASS[Math.round(b0 / 45) % 8]}${route.streets[first] ? ` ${isLot(route.streets[first]!) ? "across" : "on"} ${route.streets[first]}` : ""}`, distanceMeters: 0, at: pts[first] },
+    { text: `Head ${COMPASS[Math.round(b0 / 45) % 8]}${route.streets[first] ? ` ${isLot(route.streets[first]!) ? "across" : "on"} ${route.streets[first]}` : ""}`, distanceMeters: 0, at: pts[first], bearing: b0 },
   ];
   let stepStart = 0;
   // unnamed links between two stretches of one street keep its name

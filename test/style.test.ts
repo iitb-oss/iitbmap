@@ -1,7 +1,7 @@
 import type { Feature, Polygon } from "geojson";
 import { describe, expect, it } from "vitest";
 import { BUILDING_LABEL_FILTER, BUILDING_LABEL_LAYER_ID, IITB_BUILDINGS } from "../src/buildings";
-import { STOREY_M } from "../src/geo";
+import { MAP_BG, MAP_BG_DARK, STOREY_M } from "../src/geo";
 import { LANDMARK_LOOKS, landmarkParts } from "../src/landmarks";
 import { addedBuildingsLayer, addedParkingLayer, BUILDINGS_3D_LAYER_ID, buildings3dLayer, buildings3dRoofLayer, PALETTE, campusLayers, filterBuildings, HILLS_LAYER_ID, IITB_HILLS, PEAK_LAYER_ID, getCampusStyle, mergeCampusLayers } from "../src/style";
 
@@ -225,4 +225,40 @@ describe("landmarkParts", () => {
     expect(marked).toEqual(drawn);
     expect(marked).toContain("Padmavati Devi Temple");
   });
+});
+
+describe("WCAG contrast: AAA for labels, AA for lines", () => {
+  const lum = (hex: string) => {
+    const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255)
+      .map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const ratio = (a: string, b: string) => {
+    const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x);
+    return (hi + 0.05) / (lo + 0.05);
+  };
+  // every literal colour inside a paint value, so case/match expressions count each branch
+  const colors = (v: unknown): string[] =>
+    typeof v === "string" ? (/^#[0-9a-f]{6}$/i.test(v) ? [v] : []) : Array.isArray(v) ? v.flatMap(colors) : [];
+  const opts = { tileUrl: "https://example.com/{z}/{x}/{y}.pbf", glyphsUrl: "https://example.com/{fontstack}/{range}.pbf" };
+
+  for (const dark of [false, true]) {
+    it(`every map label is at least 7:1 on its halo (AAA) (${dark ? "dark" : "light"})`, () => {
+      const low: string[] = [];
+      for (const l of getCampusStyle({ ...opts, dark }).layers) {
+        if (l.type !== "symbol" || !l.paint) continue;
+        const paint = l.paint as Record<string, unknown>;
+        for (const t of colors(paint["text-color"]))
+          for (const h of colors(paint["text-halo-color"])) if (ratio(t, h) < 7) low.push(`${l.id} ${t} on ${h}: ${ratio(t, h).toFixed(2)}`);
+      }
+      expect(low).toEqual([]);
+    });
+
+    it(`paths, pipeline, boundary, routes and pin are at least 3:1 on the background (${dark ? "dark" : "light"})`, () => {
+      const c = dark ? PALETTE.dark : PALETTE.light;
+      const bg = dark ? MAP_BG_DARK : MAP_BG;
+      for (const k of ["path", "pipeline", "boundary", "route", "routeAlt", "pin"] as const)
+        expect(ratio(c[k], bg), k).toBeGreaterThanOrEqual(3);
+    });
+  }
 });
