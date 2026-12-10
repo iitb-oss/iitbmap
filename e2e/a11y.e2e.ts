@@ -416,6 +416,74 @@ test("every link that opens a new tab says so (WCAG 3.2.5)", async ({ page }) =>
   }
 });
 
+/** Waits for a new #announcer span, so repeated words count. */
+async function nextSaid(page: Page, act: () => Promise<void>): Promise<string> {
+  const old = await page.locator("#announcer span").elementHandle({ timeout: 100 }).catch(() => null);
+  await act();
+  await page.waitForFunction((was) => {
+    const now = document.querySelector("#announcer span");
+    return !!now && now !== was;
+  }, old);
+  return (await spoken(page).textContent()) ?? "";
+}
+
+test("the map works from the keyboard: Enter picks the place under the crosshair, and moves are said (WCAG 2.1.1, 4.1.3)", async ({ page }) => {
+  await page.goto("/b/gymkhana/");
+  await expect(panel(page)).toHaveAttribute("data-mode", /^place/);
+  await page.evaluate(() => new Promise((done) => setTimeout(done, 1500))); // tiles drawn
+  const canvas = page.getByRole("application", { name: "Campus map" });
+  await expect(canvas).toHaveAttribute("aria-describedby", "mapKeys");
+  // starts on the page's place
+  let said = await nextSaid(page, () => tabTo(page, "Campus map"));
+  expect(said).toBe("Crosshair on Gymkhana. Press Enter to pick it.");
+  expect(await nextSaid(page, () => page.keyboard.press("Enter"))).toBe("Gymkhana is already picked.");
+  // a screen reader's activate (detail 0) lands at the canvas centre; it acts at the crosshair
+  const atClick = async () => void (await canvas.evaluate((c) => c.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 0 }))));
+  expect(await nextSaid(page, atClick)).toBe("Gymkhana is already picked.");
+  await expect(page.locator("#mapHint")).toBeVisible();
+  let name = "";
+  for (const key of ["ArrowLeft", "ArrowUp", "ArrowRight", "ArrowRight", "ArrowDown", "ArrowDown", "ArrowLeft", "ArrowLeft", "ArrowUp", "ArrowUp"]) {
+    const m = said.match(/^Crosshair on (.+)\. Press Enter to pick it\.$/);
+    if (m && m[1] !== "Gymkhana") {
+      name = m[1];
+      break;
+    }
+    said = await nextSaid(page, () => page.keyboard.press(key));
+  }
+  expect(name, "no named place came under the crosshair").not.toBe("");
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("img", { name: new RegExp(`^Destination: ${escapeRe(name)}\\b`) })).toBeVisible();
+  await expect(canvas).toBeFocused();
+  await expect(spoken(page)).toHaveText(`${name} selected`);
+  // straight after the pick: the note waits for the pick to be read
+  expect(await nextSaid(page, () => page.keyboard.press("-"))).toMatch(/^Zoomed out\. The map shows about [\d.]+ k?m across\./);
+  await tabTo(page, "Zoom in");
+  expect(await nextSaid(page, () => page.keyboard.press("Enter"))).toMatch(/^Zoomed in\. The map shows about [\d.]+ k?m across\.$/);
+});
+
+test("an embedded map says its zooms too (WCAG 4.1.3)", async ({ page }) => {
+  await page.goto("/?embed");
+  await page.getByRole("button", { name: "Zoom in" }).waitFor();
+  await tabTo(page, "Zoom in");
+  expect(await nextSaid(page, () => page.keyboard.press("Enter"))).toMatch(/^Zoomed in\. The map shows about [\d.]+ k?m across\.$/);
+});
+
+test("zooming says when it can go no further, and keeps focus when Zoom in switches off (WCAG 4.1.3, 2.4.3)", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Zoom out" }).waitFor();
+  await tabTo(page, "Zoom out");
+  let said = "";
+  for (let i = 0; i < 8 && !said.startsWith("Can't zoom out"); i++) said = await nextSaid(page, () => page.keyboard.press("Enter"));
+  // maxBounds stops zoom-out before minZoom, so MapLibre leaves the button on
+  expect(said).toMatch(/^Can't zoom out any further\. The map shows about [\d.]+ k?m across\.$/);
+  await page.keyboard.press("Shift+Tab");
+  await expect(page.getByRole("button", { name: "Zoom in" })).toBeFocused();
+  for (let i = 0; i < 12 && !/as close as it goes/.test(said); i++) said = await nextSaid(page, () => page.keyboard.press("Enter"));
+  expect(said).toMatch(/^Zoomed in, as close as it goes\./);
+  // MapLibre disables the focused button there
+  await expect(page.getByRole("button", { name: "Zoom out" })).toBeFocused();
+});
+
 test("map buttons under the open panel are hidden, so focus never lands on them unseen (WCAG 2.4.11)", async ({ page }, info) => {
   test.skip(info.project.name !== "phone", "the desktop panel sits beside the map's buttons");
   await page.goto(GATE_ROUTE_URL);

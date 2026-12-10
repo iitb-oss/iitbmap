@@ -14,8 +14,11 @@ export function foodPopup(p: FoodProps): HTMLElement {
     el.className = className;
     return el;
   };
-  const link = (parent: HTMLElement, href: string, textContent: string) =>
-    Object.assign(parent.appendChild(document.createElement("a")), { href, target: "_blank", rel: "noopener", textContent });
+  const link = (parent: HTMLElement, href: string, textContent: string) => {
+    const a = Object.assign(parent.appendChild(document.createElement("a")), { href, target: "_blank", rel: "noopener", textContent });
+    a.append(Object.assign(document.createElement("span"), { className: "sr-only", textContent: " (opens in a new tab)" }));
+    return a;
+  };
   line(p.name, "font-medium");
   for (const text of [p.floor, p.hours]) if (text) line(text, "text-muted-foreground");
   if (p.amenity === "mess") link(line(""), MESS_MENU, "Mess menu on InstiApp");

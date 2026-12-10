@@ -15,6 +15,9 @@ const FOOD_SQUARES: Feature<Polygon>[] = IITB_FOOD.features.map((f) => {
   return { type: "Feature", properties: f.properties, geometry: { type: "Polygon", coordinates: [ring] } };
 });
 
+/** Every place's shape, buildings first. */
+export const placeShapes = (): Feature[] => [...IITB_BUILDINGS.features, ...FOOD_SQUARES];
+
 /** A building, else a food place, by name (any case). */
 export function findPlace(name: string): Feature<Polygon> | undefined {
   const key = name.trim().toLowerCase();
