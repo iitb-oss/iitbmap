@@ -869,9 +869,11 @@ export default function App() {
           asked = dir;
           clearTimeout(askTimer);
           askTimer = setTimeout(() => {
+            // still easing on a slow device; moveend announces the asked zoom
+            if (moving) return;
             const dir = asked;
             asked = null;
-            if (moving || !dir) return;
+            if (!dir) return;
             note(null, zoomText(map.getZoom(), map.getZoom(), viewWidth(), map.getMinZoom(), map.getMaxZoom(), dir));
           }, 600);
         };

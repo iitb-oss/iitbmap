@@ -418,7 +418,8 @@ test("every link that opens a new tab says so (WCAG 3.2.5)", async ({ page }) =>
 
 /** Waits for a new #announcer span, so repeated words count. */
 async function nextSaid(page: Page, act: () => Promise<void>): Promise<string> {
-  const old = await page.locator("#announcer span").elementHandle({ timeout: 100 }).catch(() => null);
+  // untimed; a timeout on a slow runner misses the old span
+  const old = await page.evaluateHandle(() => document.querySelector("#announcer span"));
   await act();
   await page.waitForFunction((was) => {
     const now = document.querySelector("#announcer span");

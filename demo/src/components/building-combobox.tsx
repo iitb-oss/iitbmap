@@ -168,7 +168,13 @@ export function BuildingCombobox({ id, value, onValueChange, onAliasPick, buildi
             setHighlightedIndex((i) => Math.max(i - 1, 0));
           } else if (e.key === "Enter") {
             e.preventDefault();
-            selectMatch(Math.max(highlightedIndex, 0));
+            // list lags the field; match the typed text afresh
+            const typed = highlightedIndex < 0 && query !== value ? searchMatches(value, buildingNames, BUILDING_ALIASES)[0] : undefined;
+            if (!typed) return selectMatch(Math.max(highlightedIndex, 0));
+            onValueChange(typed.name);
+            if (typed.alias) onAliasPick?.(typed.alias);
+            setOpen(false);
+            setSpoken(`${typed.name} selected`);
           }
         }}
       />
