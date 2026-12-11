@@ -45,10 +45,11 @@ import { EDIT_ENABLED, downloadEdits, loadEdits, saveEdits } from "@/lib/edits";
 import { REVIEW_ENABLED, installReview } from "@/lib/review";
 import { drawDraft, installEditor } from "@/lib/editor";
 import { EditPanel } from "@/components/edit-panel";
-import { MY_LOCATION_LABEL, PLACE_NAMES, isMyLocation, findPlace, findPlaceCentroid, placeFromPathname, unresolvedMessage, formatRouteInfo, resolvePlace } from "@/lib/places";
+import { MY_LOCATION_LABEL, PLACE_NAMES, isMyLocation, findPlace, findPlaceCentroid, placeShapes, placeFromPathname, unresolvedMessage, formatRouteInfo, resolvePlace } from "@/lib/places";
 import { isFolded, panelMode } from "@/lib/panel-mode";
 import { cn, toErrorMessage } from "@/lib/utils";
 import { haversineMeters } from "../../src/geo";
+import { centreText, freeCentre, placeAt, zoomText, type RouteHit } from "@/lib/map-keys";
 import { OFF_ROUTE_M, routeProgress, turnLine, viaLabels, withLandmarks } from "@/lib/guidance";
 import { askForCompass, speak } from "@/lib/walking";
 import { useGuidance } from "@/lib/use-guidance";
@@ -79,6 +80,7 @@ import { BuildingCombobox, type ExtraSuggestion } from "@/components/building-co
 const SHOW_OPTIONS = [...BUILDING_GROUPS.map(({ id, label }) => ({ id: id as string, label })), { id: "food", label: "Food" }];
 const SHOW_ALL = SHOW_OPTIONS.map((o) => o.id);
 
+const FOOD_PLACE_NAMES = new Set(IITB_FOOD.features.map((f) => f.properties.name));
 const shownGroupsOf = (shown: string[]) => BUILDING_GROUPS.filter((g) => shown.includes(g.id));
 const PITCH_3D = 55;
 const START_VIEW = { center: [72.9115, 19.1288] as [number, number], zoom: 15.5, pitch: 50 };
@@ -156,8 +158,19 @@ function setCaption(marker: maplibregl.Marker, caption: Caption | null, name = "
   el.append(box);
 }
 
+// one at a time: food-list picks would stack them
+let foodPopupOpen: maplibregl.Popup | null = null;
 function openFoodPopup(map: maplibregl.Map, props: FoodProps, at: [number, number]) {
-  new MapLibre.Popup({ maxWidth: "240px", focusAfterOpen: false }).setLngLat(at).setDOMContent(foodPopup(props)).addTo(map);
+  foodPopupOpen?.remove();
+  const popup = new MapLibre.Popup({ maxWidth: "240px", focusAfterOpen: false }).setLngLat(at).setDOMContent(foodPopup(props)).addTo(map);
+  const el = popup.getElement();
+  let focusInside = false;
+  el.addEventListener("focusin", () => (focusInside = true));
+  el.addEventListener("focusout", (e) => (focusInside = el.contains(e.relatedTarget as Node | null)));
+  el.addEventListener("keydown", (e) => e.key === "Escape" && popup.remove());
+  // closing removes the focused button; focus would fall to the page
+  popup.on("close", () => focusInside && map.getCanvas().focus());
+  foodPopupOpen = popup;
 }
 
 // panel starts open and routes fit beside it from this width up
@@ -255,6 +268,11 @@ export default function App() {
   // a QR scan with no location started from the gate
   const [gateNote, setGateNote] = React.useState(false);
   const [linkCopied, setLinkCopied] = React.useState(false);
+  // shown only while the announcement it interrupts is unchanged
+  const [mapNote, setMapNote] = React.useState<{ text: string; n: number; over: string } | null>(null);
+  const [mapHint, setMapHint] = React.useState("");
+  // a map note waits until a fresh announcement has been read
+  const announcementKeyRef = React.useRef({ current: "", changedAt: 0 }).current;
   const [manualLink, setManualLink] = React.useState("");
   const [settingsOpen, setSettingsOpen] = React.useState(false);
   const [directions, setDirections] = React.useState(false);
@@ -715,6 +733,7 @@ export default function App() {
         if (isMyLocation(latestRef.current.fromValue)) setError("Can't get your location. Allow location access, or type where you are in From.");
       });
       geolocateRef.current = geolocate;
+
       map.on("dragstart", foldOnPhone);
       // right-click, or a long press: iOS Safari fires no contextmenu
       const dropPin = (at: maplibregl.LngLat) => {
@@ -723,6 +742,229 @@ export default function App() {
         navigator.vibrate?.(10);
         setToValue(encodeDigipin([at.lng, at.lat]));
       };
+      {
+        // an embed picks nothing, so it only announces zooms
+        const canvas = map.getCanvas();
+        const container = map.getContainer();
+        if (!EMBED) {
+          container.setAttribute("data-keys", "");
+          // a region keeps NVDA and JAWS in browse mode, which eats the arrows
+          canvas.setAttribute("role", "application");
+          canvas.setAttribute("aria-roledescription", "map");
+          canvas.setAttribute("aria-label", "Campus map");
+          canvas.setAttribute("aria-describedby", "mapKeys");
+        }
+        // no compass to undo Shift+arrow rotation
+        map.keyboard.disableRotation();
+        const keysOff = new AbortController();
+        const listen = { signal: keysOff.signal };
+        let cross: { x: number; y: number } | null = null;
+        // on the chosen place if visible, so Enter there finds it
+        const placeCross = () => {
+          const whole = container.getBoundingClientRect();
+          // an open building list covers the right of the map
+          const list = document.getElementById("building-list")?.getBoundingClientRect();
+          const right = list && list.width && list.left > whole.left + whole.width / 2 ? list.left : whole.right;
+          const box = { left: whole.left, top: whole.top, right, bottom: whole.bottom, width: right - whole.left, height: whole.height };
+          const panel = panelRef.current?.getBoundingClientRect() ?? null;
+          let at = freeCentre(box, panel);
+          const target = resolvePlace(latestRef.current.toValue);
+          if (target) {
+            const p = map.project(target);
+            const [x, y] = [box.left + p.x, box.top + p.y];
+            const underPanel = panel && x >= panel.left && x <= panel.right && y >= panel.top && y <= panel.bottom;
+            if (p.x > 24 && p.y > 24 && p.x < box.width - 24 && p.y < box.height - 24 && !underPanel) at = { x: p.x, y: p.y };
+          }
+          cross = at;
+          document.documentElement.style.setProperty("--cross-x", `${at.x}px`);
+          document.documentElement.style.setProperty("--cross-y", `${at.y}px`);
+        };
+        const crosshair = () => {
+          if (!cross) placeCross();
+          return { at: cross! };
+        };
+        const sizeWatch = new ResizeObserver(() => placeCross());
+        sizeWatch.observe(container);
+        if (panelRef.current) sizeWatch.observe(panelRef.current);
+        let noteN = 0;
+        let noteTimer: ReturnType<typeof setTimeout> | undefined;
+        let askTimer: ReturnType<typeof setTimeout> | undefined;
+        removeMap = () => {
+          keysOff.abort();
+          sizeWatch.disconnect();
+          clearTimeout(noteTimer);
+          clearTimeout(askTimer);
+          map.remove();
+        };
+        // keeps a zoom's words when a crosshair-only note follows within the debounce
+        let pendingZoom: string | null = null;
+        let pendingRest: string | null = null;
+        // debounced, and held while a fresh announcement is read
+        const note = (rest: string | null, zoom: string | null = null) => {
+          if (zoom) pendingZoom = zoom;
+          pendingRest = rest;
+          clearTimeout(noteTimer);
+          const fire = () => {
+            const wait = 1500 - (Date.now() - announcementKeyRef.changedAt);
+            if (wait > 0) {
+              noteTimer = setTimeout(fire, wait);
+              return;
+            }
+            const text = [pendingZoom, pendingRest].filter(Boolean).join(" ");
+            pendingZoom = pendingRest = null;
+            if (!text) return;
+            const n = ++noteN;
+            setMapHint(text.replace(/ Press Enter.*$/, ""));
+            setMapNote({ text, n, over: announcementKeyRef.current });
+            setTimeout(() => setMapNote((m) => (m?.n === n ? null : m)), 5000);
+          };
+          noteTimer = setTimeout(fire, 300);
+        };
+        const near = (at: { x: number; y: number }): [maplibregl.PointLike, maplibregl.PointLike] => [
+          [at.x - 14, at.y - 14],
+          [at.x + 14, at.y + 14],
+        ];
+        // a missing layer fires MapLibre's error event, showing the "didn't load" note
+        const rendered = (at: { x: number; y: number }, layer: string) => (map.getLayer(layer) ? map.queryRenderedFeatures(near(at), { layers: [layer] }) : []);
+        const routeAtCrosshair = (): RouteHit | null => {
+          const { routeState } = latestRef.current;
+          if (!routeState.routes.length) return null;
+          const hits = [...new Set(rendered(crosshair().at, ROUTE_HIT_LAYER_ID).map((f) => f.properties?.index as number))].sort();
+          // overlapping routes cycle, as taps do
+          const index = hits.find((i) => i > routeState.selectedIndex) ?? hits[0];
+          return index === undefined ? null : { n: index + 1, chosen: index === routeState.selectedIndex };
+        };
+        const nameAtCrosshair = () => {
+          const { at } = crosshair();
+          // food dot first: it sits on its building's roof
+          const dot = rendered(at, FOOD_DOT_LAYER_ID)[0];
+          const solid = map.queryRenderedFeatures([at.x, at.y]).find((f) => f.layer.type === "fill-extrusion" && findPlace(f.properties?.name ?? ""));
+          const { lng, lat } = map.unproject([at.x, at.y]);
+          const groups = shownGroupsOf(latestRef.current.shown);
+          const only = groups.length === BUILDING_GROUPS.length ? null : new Set(groups.flatMap((g) => g.names));
+          const shapes = only ? placeShapes().filter((f) => only.has(f.properties?.name) || FOOD_PLACE_NAMES.has(f.properties?.name)) : placeShapes();
+          return ((dot ?? solid)?.properties?.name as string | undefined) ?? placeAt([lng, lat], shapes);
+        };
+        const say = () => centreText(nameAtCrosshair(), routeAtCrosshair(), !!latestRef.current.routeState.routes.length);
+        // a click focuses it too; only keyboard or screen-reader arrival speaks
+        let byPointer = false;
+        canvas.addEventListener("pointerdown", () => (byPointer = true), listen);
+        canvas.addEventListener(
+          "focus",
+          () => {
+            placeCross();
+            if (!byPointer && !EMBED) note(say());
+          },
+          listen,
+        );
+        canvas.addEventListener("blur", () => (byPointer = false), listen);
+        // so a press at a limit is announced
+        let asked: "in" | "out" | null = null;
+        let moving = false;
+        const ask = (dir: "in" | "out") => {
+          if (moving && asked && asked !== dir) {
+            asked = null;
+            return;
+          }
+          asked = dir;
+          clearTimeout(askTimer);
+          askTimer = setTimeout(() => {
+            // still easing on a slow device; moveend announces the asked zoom
+            if (moving) return;
+            const dir = asked;
+            asked = null;
+            if (!dir) return;
+            note(null, zoomText(map.getZoom(), map.getZoom(), viewWidth(), map.getMinZoom(), map.getMaxZoom(), dir));
+          }, 600);
+        };
+        const viewWidth = () => {
+          const b = map.getBounds();
+          const lat = map.getCenter().lat;
+          return haversineMeters([b.getWest(), lat], [b.getEast(), lat]);
+        };
+        const zoomIn = container.querySelector<HTMLButtonElement>(".maplibregl-ctrl-zoom-in");
+        const zoomOut = container.querySelector<HTMLButtonElement>(".maplibregl-ctrl-zoom-out");
+        let zoomButton: HTMLButtonElement | null = null;
+        container.addEventListener(
+          "click",
+          (e) => {
+            // detail 0: a screen reader's activate, aimed at the canvas centre, maybe under the panel
+            if (e.target === canvas && e.detail === 0 && !EMBED) {
+              e.stopPropagation();
+              act();
+              return;
+            }
+            const button = (e.target as HTMLElement).closest<HTMLButtonElement>(".maplibregl-ctrl-zoom-in, .maplibregl-ctrl-zoom-out");
+            if (!button) return;
+            zoomButton = button;
+            ask(button === zoomIn ? "in" : "out");
+          },
+          { capture: true, ...listen },
+        );
+        canvas.addEventListener(
+          "keydown",
+          (e) => {
+            byPointer = false;
+            // Ctrl/Cmd +/- zoom the page
+            if (e.ctrlKey || e.metaKey || e.altKey) return;
+            if (e.key === "Escape") foodPopupOpen?.remove();
+            if (e.key === "+" || e.key === "=") ask("in");
+            else if (e.key === "-" || e.key === "_") ask("out");
+            if (e.key === "Enter" && !e.repeat) act();
+          },
+          listen,
+        );
+        const act = () => {
+          if (EMBED || latestRef.current.editing || REVIEW_ENABLED) return;
+          const { at } = crosshair();
+          const { routeState, toValue } = latestRef.current;
+          if (routeState.routes.length) {
+            const route = routeAtCrosshair();
+            if (route && !route.chosen) latestRef.current.pickRoute(route.n - 1);
+            else note(route ? `Route ${route.n} is already chosen.` : "No route under the crosshair. Move it onto a route line to choose that route.");
+            return;
+          }
+          const name = nameAtCrosshair();
+          if (name && name === toValue) note(`${name} is already picked.`);
+          else if (name && FOOD_PLACE_NAMES.has(name)) latestRef.current.pickFood(name);
+          else if (name) setToValue(name);
+          else {
+            const ll = map.unproject([at.x, at.y]);
+            if (inCampusBbox(ll.lat, ll.lng)) dropPin(ll);
+            else note("Outside the campus: no pin dropped.");
+          }
+        };
+        // MapLibre disables a focused zoom button at its limit; focus falls to the page or stays on it
+        const rescueFocus = () => {
+          const button = zoomButton;
+          if (!button?.disabled) return;
+          const active = document.activeElement;
+          if (active !== button && active !== document.body && active !== null) return;
+          const other = button === zoomIn ? zoomOut : zoomIn;
+          (other && !other.closest("[data-covered]") ? other : canvas).focus();
+        };
+        for (const button of [zoomIn, zoomOut]) button?.addEventListener("blur", () => setTimeout(rescueFocus), listen);
+        let zoomFrom = map.getZoom();
+        map.on("movestart", () => {
+          moving = true;
+          zoomFrom = map.getZoom();
+        });
+        map.on("moveend", (e) => {
+          moving = false;
+          rescueFocus();
+          const user = "originalEvent" in e && !!e.originalEvent;
+          if (!user) {
+            // after a fly-to, back onto the chosen place, quietly
+            if (document.activeElement === canvas) placeCross();
+            return;
+          }
+          const zoom = zoomText(zoomFrom, map.getZoom(), viewWidth(), map.getMinZoom(), map.getMaxZoom(), asked);
+          asked = null;
+          clearTimeout(askTimer);
+          const centre = !EMBED && document.activeElement === canvas && e.originalEvent instanceof KeyboardEvent ? say() : null;
+          if (zoom || centre) note(centre, zoom);
+        });
+      }
       map.on("contextmenu", (e) => dropPin(e.lngLat));
       let press: ReturnType<typeof setTimeout> | undefined;
       map.on("touchstart", (e) => {
@@ -997,7 +1239,7 @@ export default function App() {
   }, [caption]);
   // Bridges into MapLibre's persistent `style.load` listener, which is registered once
   // and would otherwise only ever see the state from the render it was created in.
-  const latest = { fromValue, routeState, showRouteOnMap, shown, buildings3d, terrain, pickRoute, dark, editing, drawing, pinLabel, addBuilding, moveFood, roomFloor };
+  const latest = { fromValue, toValue, pickFood, routeState, showRouteOnMap, shown, buildings3d, terrain, pickRoute, dark, editing, drawing, pinLabel, addBuilding, moveFood, roomFloor };
   const latestRef = React.useRef(latest);
   latestRef.current = latest;
   React.useEffect(() => {
@@ -1049,7 +1291,11 @@ export default function App() {
   });
   // after "Link copied" clears, what it covered isn't news: silent until the announcement changes
   const mutedKey = React.useRef("");
-  if (linkCopied) mutedKey.current = announcement.key;
+  if (announcementKeyRef.current !== announcement.key) Object.assign(announcementKeyRef, { current: announcement.key, changedAt: Date.now() });
+  const shownNote = mapNote?.over === announcement.key ? mapNote : null;
+  // a note made under an older announcement is dropped once a newer one comes
+  React.useEffect(() => setMapNote((m) => (m && m.over !== announcement.key ? null : m)), [announcement.key]);
+  if (linkCopied || shownNote) mutedKey.current = announcement.key;
   else if (announcement.key !== mutedKey.current) mutedKey.current = "";
   const vias = React.useMemo(() => viaLabels(routeState.routes), [routeState.routes]);
   const { offline, saveForOffline } = useOfflineSave(mapRef, mapReady && !EMBED);
@@ -1103,7 +1349,18 @@ export default function App() {
     });
   }
 
-  const mapEl = <section id="map" ref={mapContainerRef} aria-label="Campus map" />;
+  // unlabelled: the canvas is the "Campus map" landmark
+  const mapEl = (
+    <>
+      <section id="map" ref={mapContainerRef} />
+      {!EMBED && (
+        <div id="mapHint" aria-hidden="true">
+          {mapHint && <span className="block font-medium">{mapHint}</span>}
+          <span id="mapKeys">Arrows move the map, plus and minus zoom. Enter picks the place under the crosshair, drops a pin there, or chooses the route line under it.</span>
+        </div>
+      )}
+    </>
+  );
   if (EMBED)
     return (
       <>
@@ -1119,6 +1376,9 @@ export default function App() {
           {NEW_TAB}
         </a>
         {mapEl}
+        <p id="announcer" role="status" className="sr-only">
+          {mapNote && <span key={mapNote.n}>{mapNote.text}</span>}
+        </p>
       </>
     );
 
@@ -1187,7 +1447,15 @@ export default function App() {
           )}
           {/* always mounted: a freshly inserted role=status is often not read */}
           <p id="announcer" role="status" className="sr-only">
-            {linkCopied ? "Link copied" : announcement.key === mutedKey.current ? "" : <span key={announcement.key}>{announcement.text}</span>}
+            {linkCopied ? (
+              "Link copied"
+            ) : shownNote ? (
+              <span key={`note${shownNote.n}`}>{shownNote.text}</span>
+            ) : announcement.key === mutedKey.current ? (
+              ""
+            ) : (
+              <span key={announcement.key}>{announcement.text}</span>
+            )}
           </p>
           {/* with large text the button drops below the line */}
           {mode === "place-folded" && (
